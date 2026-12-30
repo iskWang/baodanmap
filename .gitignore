@@ -1,0 +1,22 @@
+# Environment & secrets
+.env
+.env.local
+.env.*.local
+
+# Go
+*.test
+*.out
+
+# Node / Frontend
+node_modules/
+frontend/dist/
+frontend/.vite/
+
+# macOS / Editors
+.DS_Store
+.idea/
+.vscode/
+
+# Local data volumes
+/data/
+*.log

@@ -1,0 +1,10 @@
+{
+  "notFound": "Clause version not found",
+  "demoNotFound": "Demo clause version not found",
+  "conflict": "Clause version conflict",
+  "invalidCreate": "Invalid clause version attributes",
+  "invalidUpdate": "Invalid clause version update",
+  "officialRequiresURL": "source_url is required when source_url_is_official is true",
+  "readyRequiresSource": "ready clause version requires file_sha256 or source_url",
+  "invalidPages": "total_pages must be a positive integer within range"
+}

@@ -1,0 +1,2034 @@
+openapi: 3.0.3
+info:
+  title: BaoDanMap API
+  version: 0.2.0
+  description: Health and identity do not require a database. Demo reads are public and isolated to synthetic
+    data. All other data routes are scoped to the authenticated owner.
+paths:
+  /health:
+    get:
+      summary: Health
+      operationId: GetHealth
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Health'}
+      security: []
+      description: Checks the service without authentication or a database connection.
+  /api/v1/me:
+    get:
+      summary: Get Me
+      operationId: GetMe
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Identity'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+      security:
+      - HTTPBearer: []
+  /api/v1/coverage-map:
+    get:
+      tags:
+      - policies
+      summary: Get Coverage Map
+      operationId: GetCoverageMap
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: q
+        in: query
+        required: false
+        schema: {type: string, maxLength: 200, nullable: true}
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CoverageMapResponse'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/HTTPValidationError'}
+        '503': {$ref: '#/components/responses/DatabaseNotConfigured'}
+  /api/v1/policies:
+    get:
+      tags:
+      - policies
+      summary: List Policies
+      operationId: ListPolicies
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PolicyListResponse'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '503': {$ref: '#/components/responses/DatabaseNotConfigured'}
+      security:
+      - HTTPBearer: []
+    post:
+      tags:
+      - policies
+      summary: Create Policy
+      operationId: CreatePolicy
+      requestBody:
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/PolicyCreate'}
+        required: true
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PolicyResponse'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/HTTPValidationError'}
+        '503': {$ref: '#/components/responses/DatabaseNotConfigured'}
+      security:
+      - HTTPBearer: []
+  /api/v1/policies/{policy_id}:
+    get:
+      tags:
+      - policies
+      summary: Get Policy
+      operationId: GetPolicy
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: policy_id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PolicyResponse'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/HTTPValidationError'}
+        '503': {$ref: '#/components/responses/DatabaseNotConfigured'}
+    patch:
+      tags:
+      - policies
+      summary: Update Policy
+      operationId: UpdatePolicy
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: policy_id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/PolicyUpdate'}
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PolicyResponse'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/HTTPValidationError'}
+        '503': {$ref: '#/components/responses/DatabaseNotConfigured'}
+    delete:
+      tags:
+      - policies
+      summary: Delete Policy
+      operationId: DeletePolicy
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: policy_id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      responses:
+        '204':
+          description: Successful Response
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/HTTPValidationError'}
+        '503': {$ref: '#/components/responses/DatabaseNotConfigured'}
+  /api/v1/coverages:
+    get:
+      tags:
+      - policies
+      summary: List Coverages
+      operationId: ListCoverages
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: policy_id
+        in: query
+        required: false
+        schema: {type: string, format: uuid, nullable: true}
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CoverageListResponse'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/HTTPValidationError'}
+        '503': {$ref: '#/components/responses/DatabaseNotConfigured'}
+    post:
+      tags:
+      - policies
+      summary: Create Coverage
+      operationId: CreateCoverage
+      security:
+      - HTTPBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CoverageCreate'}
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CoverageResponse'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/HTTPValidationError'}
+        '503': {$ref: '#/components/responses/DatabaseNotConfigured'}
+  /api/v1/coverages/{coverage_id}:
+    get:
+      tags:
+      - policies
+      summary: Get Coverage
+      operationId: GetCoverage
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: coverage_id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CoverageResponse'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/HTTPValidationError'}
+        '503': {$ref: '#/components/responses/DatabaseNotConfigured'}
+    patch:
+      tags:
+      - policies
+      summary: Update Coverage
+      operationId: UpdateCoverage
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: coverage_id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CoverageUpdate'}
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CoverageResponse'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '422':
+          description: Request validation failed or the resulting dates are out of order.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                - {$ref: '#/components/schemas/HTTPValidationError'}
+                - {$ref: '#/components/schemas/APIError'}
+        '503': {$ref: '#/components/responses/DatabaseNotConfigured'}
+    delete:
+      tags:
+      - policies
+      summary: Delete Coverage
+      operationId: DeleteCoverage
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: coverage_id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      responses:
+        '204':
+          description: Successful Response
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/HTTPValidationError'}
+        '503': {$ref: '#/components/responses/DatabaseNotConfigured'}
+  /api/v1/coverages/{coverage_id}/periods:
+    get:
+      tags:
+      - policies
+      summary: List Coverage Periods
+      operationId: ListCoveragePeriods
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: coverage_id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CoveragePeriodListResponse'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/HTTPValidationError'}
+        '503': {$ref: '#/components/responses/DatabaseNotConfigured'}
+    post:
+      tags:
+      - policies
+      summary: Create Coverage Period
+      operationId: CreateCoveragePeriod
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: coverage_id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CoveragePeriodCreate'}
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CoveragePeriodResponse'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/HTTPValidationError'}
+        '503': {$ref: '#/components/responses/DatabaseNotConfigured'}
+  /api/v1/coverages/{coverage_id}/periods/{period_id}:
+    delete:
+      tags:
+      - policies
+      summary: Delete Coverage Period
+      operationId: DeleteCoveragePeriod
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: coverage_id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      - name: period_id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      responses:
+        '204':
+          description: Successful Response
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/HTTPValidationError'}
+        '503': {$ref: '#/components/responses/DatabaseNotConfigured'}
+  /api/v1/clause-versions:
+    get:
+      tags:
+      - clauses
+      summary: List Clause Versions
+      operationId: ListClauseVersions
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ClauseVersionListResponse'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '503': {$ref: '#/components/responses/DatabaseNotConfigured'}
+      security:
+      - HTTPBearer: []
+    post:
+      tags:
+      - clauses
+      summary: Create Clause Version
+      operationId: CreateClauseVersion
+      requestBody:
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ClauseVersionCreate'}
+        required: true
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ClauseVersionResponse'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/HTTPValidationError'}
+        '503': {$ref: '#/components/responses/DatabaseNotConfigured'}
+      security:
+      - HTTPBearer: []
+  /api/v1/clause-versions/{clause_version_id}:
+    get:
+      tags:
+      - clauses
+      summary: Get Clause Version
+      operationId: GetClauseVersion
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: clause_version_id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ClauseVersionResponse'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/HTTPValidationError'}
+        '503': {$ref: '#/components/responses/DatabaseNotConfigured'}
+    patch:
+      tags:
+      - clauses
+      summary: Update Clause Version
+      operationId: UpdateClauseVersion
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: clause_version_id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ClauseVersionUpdate'}
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ClauseVersionResponse'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/HTTPValidationError'}
+        '503': {$ref: '#/components/responses/DatabaseNotConfigured'}
+    delete:
+      tags:
+      - clauses
+      summary: Delete Clause Version
+      operationId: DeleteClauseVersion
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: clause_version_id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      responses:
+        '204':
+          description: Successful Response
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/HTTPValidationError'}
+        '503': {$ref: '#/components/responses/DatabaseNotConfigured'}
+  /api/v1/clause-versions/{clause_version_id}/sections:
+    get:
+      tags:
+      - clauses
+      summary: List Clause Sections
+      operationId: ListClauseSections
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: clause_version_id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      - name: q
+        in: query
+        required: false
+        schema: {type: string, maxLength: 200, nullable: true}
+      - name: section_type
+        in: query
+        required: false
+        schema:
+          enum:
+          - benefit
+          - definition
+          - exclusion
+          - waiting_period
+          - surgery_table
+          - outpatient_procedure
+          - footnote
+          - other
+          type: string
+          nullable: true
+      - name: body_system
+        in: query
+        required: false
+        schema: {type: string, maxLength: 64, nullable: true}
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ClauseSectionListResponse'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/HTTPValidationError'}
+        '503': {$ref: '#/components/responses/DatabaseNotConfigured'}
+  /api/v1/medical-events:
+    get:
+      tags:
+      - events
+      summary: List Medical Events
+      operationId: ListMedicalEvents
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/MedicalEventListResponse'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '503': {$ref: '#/components/responses/DatabaseNotConfigured'}
+      security:
+      - HTTPBearer: []
+    post:
+      tags:
+      - events
+      summary: Create Medical Event
+      operationId: CreateMedicalEvent
+      requestBody:
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/MedicalEventCreate'}
+        required: true
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/MedicalEventResponse'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/HTTPValidationError'}
+        '503': {$ref: '#/components/responses/DatabaseNotConfigured'}
+      security:
+      - HTTPBearer: []
+  /api/v1/medical-events/{event_id}:
+    get:
+      tags:
+      - events
+      summary: Get Medical Event
+      operationId: GetMedicalEvent
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: event_id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/MedicalEventResponse'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/HTTPValidationError'}
+        '503': {$ref: '#/components/responses/DatabaseNotConfigured'}
+    patch:
+      tags:
+      - events
+      summary: Update Medical Event
+      operationId: UpdateMedicalEvent
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: event_id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/MedicalEventUpdate'}
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/MedicalEventResponse'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422':
+          description: Request validation failed or the resulting dates are out of order.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                - {$ref: '#/components/schemas/HTTPValidationError'}
+                - {$ref: '#/components/schemas/APIError'}
+        '503': {$ref: '#/components/responses/DatabaseNotConfigured'}
+    delete:
+      tags:
+      - events
+      summary: Delete Medical Event
+      operationId: DeleteMedicalEvent
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: event_id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      responses:
+        '204':
+          description: Successful Response
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/HTTPValidationError'}
+        '503': {$ref: '#/components/responses/DatabaseNotConfigured'}
+  /api/v1/medical-events/{event_id}/guided-context:
+    get:
+      tags:
+      - events
+      summary: Get Guided Context
+      operationId: GetGuidedContext
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: event_id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/GuidedContextResponse'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/HTTPValidationError'}
+        '503': {$ref: '#/components/responses/DatabaseNotConfigured'}
+      description: Returns the saved guided context. If the event or its guided context does not exist, returns
+        404, not null.
+    put:
+      tags:
+      - events
+      summary: Upsert Guided Context
+      operationId: UpsertGuidedContext
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: event_id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/GuidedContextUpsert'}
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/GuidedContextResponse'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/HTTPValidationError'}
+        '503': {$ref: '#/components/responses/DatabaseNotConfigured'}
+  /api/v1/medical-events/{event_id}/clinical-facts:
+    get:
+      tags:
+      - events
+      summary: List Clinical Facts
+      operationId: ListClinicalFacts
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: event_id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ClinicalFactListResponse'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/HTTPValidationError'}
+        '503': {$ref: '#/components/responses/DatabaseNotConfigured'}
+    post:
+      tags:
+      - events
+      summary: Create Clinical Fact
+      operationId: CreateClinicalFact
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: event_id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ClinicalFactCreate'}
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ClinicalFactResponse'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/HTTPValidationError'}
+        '503': {$ref: '#/components/responses/DatabaseNotConfigured'}
+  /api/v1/medical-events/{event_id}/clinical-facts/{fact_id}:
+    delete:
+      tags:
+      - events
+      summary: Delete Clinical Fact
+      operationId: DeleteClinicalFact
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: event_id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      - name: fact_id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      responses:
+        '204':
+          description: Successful Response
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/HTTPValidationError'}
+        '503': {$ref: '#/components/responses/DatabaseNotConfigured'}
+  /api/v1/medical-events/{event_id}/notes:
+    get:
+      tags:
+      - events
+      summary: List Event Clause Notes
+      operationId: ListEventClauseNotes
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: event_id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/EventClauseNoteListResponse'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/HTTPValidationError'}
+        '503': {$ref: '#/components/responses/DatabaseNotConfigured'}
+    post:
+      tags:
+      - events
+      summary: Create Event Clause Note
+      operationId: CreateEventClauseNote
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: event_id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/EventClauseNoteCreate'}
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/EventClauseNoteResponse'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/HTTPValidationError'}
+        '503': {$ref: '#/components/responses/DatabaseNotConfigured'}
+  /api/v1/medical-events/{event_id}/notes/{coverage_id}:
+    put:
+      tags:
+      - events
+      summary: Update Event Clause Note
+      operationId: UpdateEventClauseNote
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: event_id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      - name: coverage_id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/EventClauseNoteUpdate'}
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/EventClauseNoteResponse'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/HTTPValidationError'}
+        '503': {$ref: '#/components/responses/DatabaseNotConfigured'}
+  /api/v1/medical-events/{event_id}/comparison:
+    get:
+      tags:
+      - events
+      summary: Get Side By Side Comparison
+      operationId: GetSideBySideComparison
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: event_id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SideBySideComparisonResponse'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/HTTPValidationError'}
+        '503': {$ref: '#/components/responses/DatabaseNotConfigured'}
+  /api/v1/demo/clause-versions:
+    get:
+      tags:
+      - demo
+      summary: List Demo Clause Versions
+      operationId: ListDemoClauseVersions
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ClauseVersionListResponse'}
+        '503': {$ref: '#/components/responses/DatabaseNotConfigured'}
+      security: []
+      description: Public read-only access to synthetic demo data; does not expose tenant or public catalog
+        records.
+  /api/v1/demo/clause-versions/{clause_version_id}/sections:
+    get:
+      tags:
+      - demo
+      summary: List Demo Clause Sections
+      operationId: ListDemoClauseSections
+      parameters:
+      - name: clause_version_id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ClauseSectionListResponse'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/HTTPValidationError'}
+        '503': {$ref: '#/components/responses/DatabaseNotConfigured'}
+      security: []
+      description: Public read-only access to synthetic demo data; does not expose tenant or public catalog
+        records.
+components:
+  schemas:
+    APIError:
+      type: object
+      required:
+      - detail
+      properties:
+        detail: {type: string}
+    ClauseSectionListResponse:
+      type: array
+      items: {$ref: '#/components/schemas/ClauseSectionResponse'}
+    ClauseSectionResponse:
+      properties:
+        id: {type: string, format: uuid}
+        clause_version_id: {type: string, format: uuid}
+        revision: {type: integer}
+        visibility:
+          type: string
+          enum:
+          - private_upload
+          - public_catalog
+          - synthetic_demo
+        section_no: {type: string, nullable: true}
+        section_type:
+          type: string
+          enum:
+          - benefit
+          - definition
+          - exclusion
+          - waiting_period
+          - surgery_table
+          - outpatient_procedure
+          - footnote
+          - other
+        body_system_tags:
+          items: {type: string}
+          type: array
+        page_start: {type: integer, nullable: true}
+        page_end: {type: integer, nullable: true}
+        verbatim_text: {type: string}
+      type: object
+      required:
+      - id
+      - clause_version_id
+      - revision
+      - visibility
+      - section_no
+      - section_type
+      - body_system_tags
+      - page_start
+      - page_end
+      - verbatim_text
+    ClauseVersionCreate:
+      properties:
+        insurer_name: {type: string, maxLength: 200, minLength: 1}
+        product_name: {type: string, maxLength: 200, minLength: 1}
+        product_code: {type: string, maxLength: 100, nullable: true}
+        approval_doc_no: {type: string, maxLength: 200, nullable: true}
+        source_type:
+          type: string
+          enum:
+          - uploaded_pdf
+          - official_url
+          - agent_matched
+          default: uploaded_pdf
+        source_url: {type: string, maxLength: 2048, nullable: true}
+        source_url_is_official:
+          type: boolean
+          default: false
+        file_sha256: {type: string, maxLength: 128, nullable: true}
+        total_pages: {type: integer, exclusiveMinimum: true, minimum: 0.0, nullable: true}
+        readiness_status:
+          type: string
+          enum:
+          - ready
+          - draft_pending_check
+          - missing
+          - failed
+          - quota_deferred
+          default: draft_pending_check
+        parse_warnings_json:
+          items: {additionalProperties: true, type: object}
+          type: array
+          default: []
+      additionalProperties: false
+      type: object
+      required:
+      - insurer_name
+      - product_name
+      description: An official source URL requires a non-blank URL. A ready clause version requires a file
+        hash or a non-blank URL.
+    ClauseVersionListResponse:
+      items: {$ref: '#/components/schemas/ClauseVersionResponse'}
+      type: array
+    ClauseVersionResponse:
+      properties:
+        id: {type: string, format: uuid}
+        visibility:
+          type: string
+          enum:
+          - private_upload
+          - public_catalog
+          - synthetic_demo
+        insurer_name: {type: string}
+        product_name: {type: string}
+        product_code: {type: string, nullable: true}
+        approval_doc_no: {type: string, nullable: true}
+        source_type:
+          type: string
+          enum:
+          - uploaded_pdf
+          - official_url
+          - agent_matched
+        source_url: {type: string, nullable: true}
+        source_url_is_official: {type: boolean}
+        file_sha256: {type: string, nullable: true}
+        total_pages: {type: integer, nullable: true}
+        current_revision: {type: integer}
+        readiness_status:
+          type: string
+          enum:
+          - ready
+          - draft_pending_check
+          - missing
+          - failed
+          - quota_deferred
+        parse_warnings_json:
+          items: {}
+          type: array
+        created_at: {type: string, format: date-time}
+      type: object
+      required:
+      - id
+      - visibility
+      - insurer_name
+      - product_name
+      - product_code
+      - approval_doc_no
+      - source_type
+      - source_url
+      - source_url_is_official
+      - file_sha256
+      - total_pages
+      - current_revision
+      - readiness_status
+      - parse_warnings_json
+      - created_at
+    ClauseVersionUpdate:
+      properties:
+        insurer_name:
+          type: string
+          maxLength: 200
+          minLength: 1
+          nullable: true
+          description: Omit or send null to leave unchanged.
+        product_name:
+          type: string
+          maxLength: 200
+          minLength: 1
+          nullable: true
+          description: Omit or send null to leave unchanged.
+        product_code:
+          type: string
+          maxLength: 100
+          nullable: true
+          description: Omit to leave unchanged; null clears the value.
+        approval_doc_no:
+          type: string
+          maxLength: 200
+          nullable: true
+          description: Omit to leave unchanged; null clears the value.
+        source_type:
+          type: string
+          enum:
+          - uploaded_pdf
+          - official_url
+          - agent_matched
+          nullable: true
+          description: Omit or send null to leave unchanged.
+        source_url:
+          type: string
+          maxLength: 2048
+          nullable: true
+          description: Omit to leave unchanged; null clears the value.
+        source_url_is_official:
+          type: boolean
+          nullable: true
+          description: Omit or send null to leave unchanged.
+        file_sha256:
+          type: string
+          maxLength: 128
+          nullable: true
+          description: Omit to leave unchanged; null clears the value.
+        total_pages:
+          type: integer
+          exclusiveMinimum: true
+          minimum: 0.0
+          nullable: true
+          description: Omit to leave unchanged; null clears the value.
+        readiness_status:
+          type: string
+          enum:
+          - ready
+          - draft_pending_check
+          - missing
+          - failed
+          - quota_deferred
+          nullable: true
+          description: Omit or send null to leave unchanged.
+        parse_warnings_json:
+          items: {additionalProperties: true, type: object}
+          type: array
+          nullable: true
+          description: Omit or send null to leave unchanged.
+      additionalProperties: false
+      type: object
+    ClinicalFactCreate:
+      properties:
+        fact_stage:
+          type: string
+          enum:
+          - planned
+          - documented
+          default: documented
+        fact_type:
+          type: string
+          enum:
+          - diagnosis
+          - procedure
+          - hospitalization
+          - outpatient_visit
+          - receipt_item
+        care_setting:
+          type: string
+          enum:
+          - inpatient
+          - outpatient
+          - emergency
+          - unknown
+          default: unknown
+        event_start_date: {type: string, format: date, nullable: true}
+        event_end_date: {type: string, format: date, nullable: true}
+        raw_date_text: {type: string, maxLength: 100, nullable: true}
+        date_ambiguous:
+          type: boolean
+          default: false
+        description: {type: string, maxLength: 2000, minLength: 1}
+        standard_code_optional: {type: string, maxLength: 64, nullable: true}
+        source_type:
+          type: string
+          enum:
+          - manual
+          - ephemeral_ocr
+          default: manual
+      additionalProperties: false
+      type: object
+      required:
+      - fact_type
+      - description
+      description: The event end date must not precede the event start date.
+    ClinicalFactListResponse:
+      type: array
+      items: {$ref: '#/components/schemas/ClinicalFactResponse'}
+    ClinicalFactResponse:
+      properties:
+        id: {type: string, format: uuid}
+        medical_event_id: {type: string, format: uuid}
+        fact_stage:
+          type: string
+          enum:
+          - planned
+          - documented
+        fact_type:
+          type: string
+          enum:
+          - diagnosis
+          - procedure
+          - hospitalization
+          - outpatient_visit
+          - receipt_item
+        care_setting:
+          type: string
+          enum:
+          - inpatient
+          - outpatient
+          - emergency
+          - unknown
+        event_start_date: {type: string, format: date, nullable: true}
+        event_end_date: {type: string, format: date, nullable: true}
+        raw_date_text: {type: string, nullable: true}
+        date_ambiguous: {type: boolean}
+        description: {type: string}
+        standard_code_optional: {type: string, nullable: true}
+        source_type:
+          type: string
+          enum:
+          - manual
+          - ephemeral_ocr
+          - synthetic_demo
+        created_at: {type: string, format: date-time}
+      type: object
+      required:
+      - id
+      - medical_event_id
+      - fact_stage
+      - fact_type
+      - care_setting
+      - event_start_date
+      - event_end_date
+      - raw_date_text
+      - date_ambiguous
+      - description
+      - standard_code_optional
+      - source_type
+      - created_at
+    ComparisonCoverageItem:
+      properties:
+        coverage: {$ref: '#/components/schemas/CoverageResponse'}
+        insurer_name: {type: string}
+        policy_number_masked: {type: string, nullable: true}
+        clause_version:
+          type: object
+          allOf:
+          - {$ref: '#/components/schemas/ClauseVersionResponse'}
+          nullable: true
+        excerpts:
+          items: {$ref: '#/components/schemas/ClauseSectionResponse'}
+          type: array
+        note:
+          type: object
+          allOf:
+          - {$ref: '#/components/schemas/EventClauseNoteResponse'}
+          nullable: true
+        effective_at_event_notice: {type: string, nullable: true}
+      type: object
+      required:
+      - coverage
+      - insurer_name
+      - policy_number_masked
+      - clause_version
+      - excerpts
+      - note
+      - effective_at_event_notice
+    CoverageCreate:
+      properties:
+        policy_id: {type: string, format: uuid}
+        clause_version_id: {type: string, format: uuid, nullable: true}
+        coverage_role:
+          type: string
+          enum:
+          - main
+          - rider
+        territory_categories:
+          items:
+            type: string
+            enum:
+            - hospitalization
+            - surgery
+            - actual_expense
+            - cancer
+            - critical_illness
+            - accident
+            - life
+            - other
+          type: array
+          minItems: 1
+        display_name: {type: string, maxLength: 200, minLength: 1}
+        effective_date: {type: string, format: date}
+        terminated_date: {type: string, format: date, nullable: true}
+        sum_insured_note: {type: string, maxLength: 200, nullable: true}
+        endorsement_note: {type: string, maxLength: 1000, nullable: true}
+        status:
+          type: string
+          enum:
+          - active
+          - lapsed
+          - terminated
+          default: active
+      additionalProperties: false
+      type: object
+      required:
+      - policy_id
+      - coverage_role
+      - territory_categories
+      - display_name
+      - effective_date
+      description: The termination date must not precede the effective date. Duplicate territory categories
+        are removed in input order.
+    CoverageListResponse:
+      type: array
+      items: {$ref: '#/components/schemas/CoverageResponse'}
+    CoverageMapResponse:
+      properties:
+        keyword: {type: string, nullable: true}
+        has_keyword_match: {type: boolean}
+        territories:
+          items: {$ref: '#/components/schemas/CoverageMapTerritoryItem'}
+          type: array
+      type: object
+      required:
+      - keyword
+      - has_keyword_match
+      - territories
+    CoverageMapTerritoryItem:
+      properties:
+        code:
+          type: string
+          enum:
+          - hospitalization
+          - surgery
+          - actual_expense
+          - cancer
+          - critical_illness
+          - accident
+          - life
+          - other
+        label: {type: string}
+        matched: {type: boolean}
+        empty_notice: {type: string, nullable: true}
+        coverages:
+          items: {$ref: '#/components/schemas/CoverageResponse'}
+          type: array
+      type: object
+      required:
+      - code
+      - label
+      - matched
+      - empty_notice
+      - coverages
+    CoveragePeriodCreate:
+      properties:
+        period_start: {type: string, format: date}
+        period_end: {type: string, format: date, nullable: true}
+        period_type:
+          type: string
+          enum:
+          - effective
+          - suspended
+          - reinstated
+      additionalProperties: false
+      type: object
+      required:
+      - period_start
+      - period_type
+      description: The period end must not precede the period start.
+    CoveragePeriodListResponse:
+      type: array
+      items: {$ref: '#/components/schemas/CoveragePeriodResponse'}
+    CoveragePeriodResponse:
+      properties:
+        id: {type: string, format: uuid}
+        coverage_id: {type: string, format: uuid}
+        period_start: {type: string, format: date}
+        period_end: {type: string, format: date, nullable: true}
+        period_type:
+          type: string
+          enum:
+          - effective
+          - suspended
+          - reinstated
+        created_at: {type: string, format: date-time}
+      type: object
+      required:
+      - id
+      - coverage_id
+      - period_start
+      - period_end
+      - period_type
+      - created_at
+    CoverageResponse:
+      properties:
+        id: {type: string, format: uuid}
+        policy_id: {type: string, format: uuid}
+        clause_version_id: {type: string, format: uuid, nullable: true}
+        coverage_role:
+          type: string
+          enum:
+          - main
+          - rider
+        territory_categories:
+          items:
+            type: string
+            enum:
+            - hospitalization
+            - surgery
+            - actual_expense
+            - cancer
+            - critical_illness
+            - accident
+            - life
+            - other
+          type: array
+        display_name: {type: string}
+        effective_date: {type: string, format: date}
+        terminated_date: {type: string, format: date, nullable: true}
+        sum_insured_note: {type: string, nullable: true}
+        endorsement_note: {type: string, nullable: true}
+        status:
+          type: string
+          enum:
+          - active
+          - lapsed
+          - terminated
+        clause_readiness:
+          type: string
+          enum:
+          - ready
+          - draft_pending_check
+          - missing
+          - failed
+          - quota_deferred
+        created_at: {type: string, format: date-time}
+      type: object
+      required:
+      - id
+      - policy_id
+      - clause_version_id
+      - coverage_role
+      - territory_categories
+      - display_name
+      - effective_date
+      - terminated_date
+      - sum_insured_note
+      - endorsement_note
+      - status
+      - clause_readiness
+      - created_at
+    CoverageUpdate:
+      properties:
+        clause_version_id:
+          type: string
+          format: uuid
+          nullable: true
+          description: Omit to leave unchanged; null clears the value.
+        clear_clause_version:
+          type: boolean
+          default: false
+        coverage_role:
+          type: string
+          enum:
+          - main
+          - rider
+          nullable: true
+          description: Omit or send null to leave unchanged.
+        territory_categories:
+          items:
+            type: string
+            enum:
+            - hospitalization
+            - surgery
+            - actual_expense
+            - cancer
+            - critical_illness
+            - accident
+            - life
+            - other
+          type: array
+          minItems: 1
+          nullable: true
+          description: Omit or send null to leave unchanged.
+        display_name:
+          type: string
+          maxLength: 200
+          minLength: 1
+          nullable: true
+          description: Omit or send null to leave unchanged.
+        effective_date:
+          type: string
+          format: date
+          nullable: true
+          description: Omit or send null to leave unchanged.
+        terminated_date:
+          type: string
+          format: date
+          nullable: true
+          description: Omit to leave unchanged; null clears the value.
+        clear_terminated_date:
+          type: boolean
+          default: false
+        sum_insured_note:
+          type: string
+          maxLength: 200
+          nullable: true
+          description: Omit to leave unchanged; null clears the value.
+        endorsement_note:
+          type: string
+          maxLength: 1000
+          nullable: true
+          description: Omit to leave unchanged; null clears the value.
+        status:
+          type: string
+          enum:
+          - active
+          - lapsed
+          - terminated
+          nullable: true
+          description: Omit or send null to leave unchanged.
+      additionalProperties: false
+      type: object
+      description: The resulting termination date must not precede the effective date. A clear flag cannot
+        be true when its corresponding value is non-null. Duplicate territory categories are removed in input
+        order.
+    EventClauseNoteCreate:
+      properties:
+        coverage_id: {type: string, format: uuid}
+        reviewed:
+          type: boolean
+          default: false
+        personal_memo:
+          type: string
+          maxLength: 4000
+          default: ''
+      additionalProperties: false
+      type: object
+      required:
+      - coverage_id
+    EventClauseNoteListResponse:
+      type: array
+      items: {$ref: '#/components/schemas/EventClauseNoteResponse'}
+    EventClauseNoteResponse:
+      properties:
+        id: {type: string, format: uuid}
+        medical_event_id: {type: string, format: uuid}
+        coverage_id: {type: string, format: uuid}
+        reviewed: {type: boolean}
+        personal_memo: {type: string}
+        version: {type: integer}
+        updated_at: {type: string, format: date-time}
+      type: object
+      required:
+      - id
+      - medical_event_id
+      - coverage_id
+      - reviewed
+      - personal_memo
+      - version
+      - updated_at
+    EventClauseNoteUpdate:
+      properties:
+        expected_version: {type: integer, minimum: 1.0}
+        reviewed: {type: boolean}
+        personal_memo:
+          type: string
+          maxLength: 4000
+          default: ''
+      additionalProperties: false
+      type: object
+      required:
+      - expected_version
+      - reviewed
+    GuidedContextResponse:
+      properties:
+        id: {type: string, format: uuid}
+        medical_event_id: {type: string, format: uuid}
+        cause_type:
+          type: string
+          enum:
+          - accident
+          - illness
+          - unknown
+        body_systems:
+          items: {type: string}
+          type: array
+        care_setting:
+          type: string
+          enum:
+          - outpatient_visit
+          - outpatient_surgery_or_procedure
+          - emergency
+          - inpatient
+          - inpatient_surgery
+          - unknown
+        location_type:
+          type: string
+          enum:
+          - domestic
+          - overseas
+          - unknown
+        nhi_status:
+          type: string
+          enum:
+          - nhi
+          - self_pay
+          - unknown
+        domain_requirements_json: {additionalProperties: true, type: object}
+        updated_at: {type: string, format: date-time}
+      type: object
+      required:
+      - id
+      - medical_event_id
+      - cause_type
+      - body_systems
+      - care_setting
+      - location_type
+      - nhi_status
+      - domain_requirements_json
+      - updated_at
+    GuidedContextUpsert:
+      properties:
+        cause_type:
+          type: string
+          enum:
+          - accident
+          - illness
+          - unknown
+          default: unknown
+        body_systems:
+          items: {type: string}
+          type: array
+          default: []
+        care_setting:
+          type: string
+          enum:
+          - outpatient_visit
+          - outpatient_surgery_or_procedure
+          - emergency
+          - inpatient
+          - inpatient_surgery
+          - unknown
+          default: unknown
+        location_type:
+          type: string
+          enum:
+          - domestic
+          - overseas
+          - unknown
+          default: unknown
+        nhi_status:
+          type: string
+          enum:
+          - nhi
+          - self_pay
+          - unknown
+          default: unknown
+        domain_requirements_json:
+          additionalProperties: true
+          type: object
+          default: {}
+      additionalProperties: false
+      type: object
+      description: Replaces the guided context. Omitted fields use their defaults; null is not accepted. Body
+        systems are trimmed and deduplicated, and blank entries are removed.
+    HTTPValidationError:
+      properties:
+        detail:
+          items: {$ref: '#/components/schemas/ValidationError'}
+          type: array
+      type: object
+    Health:
+      type: object
+      required:
+      - status
+      - service
+      properties:
+        status:
+          type: string
+          example: ok
+        service:
+          type: string
+          example: baodanmap-api
+    Identity:
+      type: object
+      required:
+      - owner_id
+      properties:
+        owner_id: {type: string, format: uuid}
+    MedicalEventCreate:
+      properties:
+        title: {type: string, maxLength: 200, minLength: 1}
+        keyword_query: {type: string, maxLength: 200, nullable: true}
+        event_date_start: {type: string, format: date, nullable: true}
+        event_date_end: {type: string, format: date, nullable: true}
+        followup_date: {type: string, format: date, nullable: true}
+        stage:
+          type: string
+          enum:
+          - pre_treatment
+          - post_treatment
+          - archived
+          default: post_treatment
+      additionalProperties: false
+      type: object
+      required:
+      - title
+      description: The event end date must not precede the event start date.
+    MedicalEventListResponse:
+      items: {$ref: '#/components/schemas/MedicalEventResponse'}
+      type: array
+    MedicalEventResponse:
+      properties:
+        id: {type: string, format: uuid}
+        title: {type: string}
+        keyword_query: {type: string, nullable: true}
+        event_date_start: {type: string, format: date, nullable: true}
+        event_date_end: {type: string, format: date, nullable: true}
+        followup_date: {type: string, format: date, nullable: true}
+        stage:
+          type: string
+          enum:
+          - pre_treatment
+          - post_treatment
+          - archived
+        created_at: {type: string, format: date-time}
+      type: object
+      required:
+      - id
+      - title
+      - keyword_query
+      - event_date_start
+      - event_date_end
+      - followup_date
+      - stage
+      - created_at
+    MedicalEventUpdate:
+      properties:
+        title:
+          type: string
+          maxLength: 200
+          minLength: 1
+          nullable: true
+          description: Omit or send null to leave unchanged.
+        keyword_query:
+          type: string
+          maxLength: 200
+          nullable: true
+          description: Omit to leave unchanged; null clears the value.
+        event_date_start:
+          type: string
+          format: date
+          nullable: true
+          description: Omit to leave unchanged; null clears the value.
+        event_date_end:
+          type: string
+          format: date
+          nullable: true
+          description: Omit to leave unchanged; null clears the value.
+        followup_date:
+          type: string
+          format: date
+          nullable: true
+          description: Omit to leave unchanged; null clears the value.
+        stage:
+          type: string
+          enum:
+          - pre_treatment
+          - post_treatment
+          - archived
+          nullable: true
+          description: Omit or send null to leave unchanged.
+      additionalProperties: false
+      type: object
+      description: The resulting event end date must not precede the event start date.
+    PolicyCreate:
+      properties:
+        insurer_name: {type: string, maxLength: 200, minLength: 1}
+        policy_number_masked:
+          type: string
+          maxLength: 12
+          nullable: true
+          description: After trimming, blank means null; otherwise use 2–8 asterisks followed by 1–4 ASCII
+            letters or digits.
+        effective_date: {type: string, format: date}
+        status:
+          type: string
+          enum:
+          - active
+          - lapsed
+          - terminated
+          default: active
+      additionalProperties: false
+      type: object
+      required:
+      - insurer_name
+      - effective_date
+    PolicyListResponse:
+      items: {$ref: '#/components/schemas/PolicyResponse'}
+      type: array
+    PolicyResponse:
+      properties:
+        id: {type: string, format: uuid}
+        insurer_name: {type: string}
+        policy_number_masked: {type: string, nullable: true}
+        effective_date: {type: string, format: date}
+        status:
+          type: string
+          enum:
+          - active
+          - lapsed
+          - terminated
+        created_at: {type: string, format: date-time}
+      type: object
+      required:
+      - id
+      - insurer_name
+      - policy_number_masked
+      - effective_date
+      - status
+      - created_at
+    PolicyUpdate:
+      properties:
+        insurer_name:
+          type: string
+          maxLength: 200
+          minLength: 1
+          nullable: true
+          description: Omit or send null to leave unchanged.
+        policy_number_masked:
+          type: string
+          maxLength: 12
+          nullable: true
+          description: After trimming, blank means null; otherwise use 2–8 asterisks followed by 1–4 ASCII
+            letters or digits. Omit to leave unchanged.
+        effective_date:
+          type: string
+          format: date
+          nullable: true
+          description: Omit or send null to leave unchanged.
+        status:
+          type: string
+          enum:
+          - active
+          - lapsed
+          - terminated
+          nullable: true
+          description: Omit or send null to leave unchanged.
+      additionalProperties: false
+      type: object
+    SideBySideComparisonResponse:
+      properties:
+        boundary_notice:
+          type: string
+          default: 僅供參考，不得要求醫師依此改寫診斷書或處置；實際給付認定以保單條款原文及保險公司正式核定為準。
+        event: {$ref: '#/components/schemas/MedicalEventResponse'}
+        guided_context:
+          type: object
+          allOf:
+          - {$ref: '#/components/schemas/GuidedContextResponse'}
+          nullable: true
+          description: Null when the event has no saved guided context.
+        clinical_facts:
+          items: {$ref: '#/components/schemas/ClinicalFactResponse'}
+          type: array
+        coverages:
+          items: {$ref: '#/components/schemas/ComparisonCoverageItem'}
+          type: array
+      type: object
+      required:
+      - event
+      - guided_context
+      - clinical_facts
+      - coverages
+    ValidationError:
+      properties:
+        loc:
+          items:
+            anyOf:
+            - {type: string}
+            - {type: integer}
+          type: array
+        msg: {type: string}
+        type: {type: string}
+        input: {}
+        ctx: {type: object}
+      type: object
+      required:
+      - loc
+      - msg
+      - type
+  securitySchemes:
+    HTTPBearer:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: GoTrue access token.
+  responses:
+    Unauthorized:
+      description: Missing or invalid GoTrue access token.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/APIError'}
+      headers:
+        WWW-Authenticate:
+          schema:
+            type: string
+            example: Bearer
+    NotFound:
+      description: The requested resource does not exist or is not visible to the caller.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/APIError'}
+    DatabaseNotConfigured:
+      description: The database is not configured.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/APIError'}
+    Conflict:
+      description: The request conflicts with existing data.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/APIError'}
+    BadRequest:
+      description: The request violates a data constraint.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/APIError'}

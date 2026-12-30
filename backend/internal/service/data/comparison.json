@@ -1,0 +1,16 @@
+{
+  "boundary_notice": "僅供參考，不得要求醫師依此改寫診斷書或處置；實際給付認定以保單條款原文及保險公司正式核定為準。",
+  "always_include_section_types": ["exclusion", "waiting_period", "outpatient_procedure"],
+   "event_not_found": "Medical event not found",
+   "effective_at_event_notices": {
+    "lapsed": "本保障目前為停效狀態，請對照停復效期間紀錄（僅供參考）。",
+    "terminated_without_event_date": "本保障目前已終止，請對照事件發生日期與終止日期紀錄（僅供參考）。",
+    "before_effective_date": "此事件日期早於本保障生效日，僅供參考，實際效力以保單條款與投保紀錄為準。",
+    "suspended_at_event": "本保障於事件發生日期當時處於停效期間，請對照停復效紀錄與條款原文（僅供參考）。",
+    "terminated_without_termination_date": "本保障目前已終止且未填寫終止日期，無法確認事件當時效力，請對照保單紀錄（僅供參考）。",
+    "terminated_on_or_after_event": "本保障目前已終止，但依填寫日期於事件發生當時尚未終止（僅供參考，實際效力以保單與停復效紀錄為準）。",
+    "terminated_before_event": "本保障已於事件發生日期前終止，僅供參考。"
+  },
+  "note_conflict_message": "Note was modified by another session; reload before saving.",
+  "deletion_note_conflict_message": "Concurrent note modification prevented deletion; please retry."
+}

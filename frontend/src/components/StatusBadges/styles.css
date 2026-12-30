@@ -1,0 +1,88 @@
+.v2-badge-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.v2-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  font-size: 11.5px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.v2-badge--contract-active {
+  background: var(--v2-contract-active-bg);
+  color: var(--v2-contract-active-fg);
+}
+
+.v2-badge--contract-lapsed {
+  background: var(--v2-contract-lapsed-bg);
+  color: var(--v2-contract-lapsed-fg);
+}
+
+.v2-badge--contract-terminated {
+  background: var(--v2-contract-terminated-bg);
+  color: var(--v2-contract-terminated-fg);
+}
+
+.v2-badge--clause-ready {
+  background: var(--v2-clause-ready-bg);
+  color: var(--v2-clause-ready-fg);
+}
+
+.v2-badge--clause-draft {
+  background: var(--v2-clause-draft-bg);
+  color: var(--v2-clause-draft-fg);
+}
+
+.v2-badge--clause-missing {
+  background: var(--v2-clause-missing-bg);
+  color: var(--v2-clause-missing-fg);
+}
+
+.v2-glyph {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  flex-shrink: 0;
+}
+
+.v2-glyph--dot {
+  border-radius: 50%;
+}
+
+.v2-glyph--contract-active {
+  background: var(--v2-contract-active-fg);
+}
+
+.v2-glyph--contract-lapsed {
+  background: var(--v2-contract-lapsed-fg);
+}
+
+.v2-glyph--contract-terminated {
+  background: var(--v2-contract-terminated-fg);
+}
+
+.v2-glyph--square {
+  border-radius: 2px;
+}
+
+.v2-glyph--clause-ready {
+  background: var(--v2-clause-ready-fg);
+}
+
+.v2-glyph--clause-draft {
+  border: 1.5px dashed var(--v2-clause-draft-fg);
+  background: transparent;
+}
+
+.v2-glyph--clause-missing {
+  border: 1.5px solid var(--v2-clause-missing-fg);
+  background: transparent;
+}

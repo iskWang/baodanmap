@@ -1,0 +1,26 @@
+version: '2'
+sql:
+  - engine: postgresql
+    schema: [internal/store/bootstrap.sql, migrations]
+    queries: internal/store/queries
+    gen:
+      go:
+        package: db
+        out: internal/store/db
+        sql_package: pgx/v5
+        emit_empty_slices: true
+        emit_pointers_for_null_types: true
+        overrides:
+          - db_type: uuid
+            go_type: github.com/google/uuid.UUID
+          - db_type: uuid
+            nullable: true
+            go_type: github.com/jackc/pgx/v5/pgtype.UUID
+          - db_type: vector
+            go_type: github.com/pgvector/pgvector-go.Vector
+          - db_type: vector
+            nullable: true
+            go_type:
+              import: github.com/pgvector/pgvector-go
+              type: Vector
+              pointer: true

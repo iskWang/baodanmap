@@ -1,0 +1,19 @@
+{
+  "mask_pattern": "^\\*{2,8}[A-Za-z0-9]{1,4}$",
+  "invalid_mask": "policy_number_masked must only store masked trailing digits (e.g. '****1234')",
+  "policy_missing": "Policy not found",
+  "coverage_missing": "Coverage not found",
+  "period_missing": "Period not found",
+  "note_changed": "Concurrent note modification prevented deletion; please retry.",
+  "coverage_changed": "Concurrent coverage modification prevented deletion; please retry.",
+  "coverage_exists": "Coverage already exists",
+  "invalid_binding": "Invalid policy or clause version binding",
+  "coverage_conflict": "Coverage update conflict",
+  "invalid_coverage": "Invalid coverage attributes or clause version binding",
+  "invalid_dates": "terminated_date must not precede effective_date",
+  "clear_clause": "Cannot set both clear_clause_version and clause_version_id",
+  "clear_date": "Cannot set both clear_terminated_date and terminated_date",
+  "period_dates": "period_end must not precede period_start",
+  "period_conflict": "Effective period conflict",
+  "invalid_period": "Invalid coverage effective period"
+}

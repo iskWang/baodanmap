@@ -1,0 +1,125 @@
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-baodanmap}
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+      GOTRUE_DB_PASSWORD: ${GOTRUE_DB_PASSWORD:?GOTRUE_DB_PASSWORD is required}
+      MIGRATOR_DB_PASSWORD: ${MIGRATOR_DB_PASSWORD:?MIGRATOR_DB_PASSWORD is required}
+      API_DB_PASSWORD: ${API_DB_PASSWORD:?API_DB_PASSWORD is required}
+      WORKER_DB_PASSWORD: ${WORKER_DB_PASSWORD:?WORKER_DB_PASSWORD is required}
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./infra/postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-baodanmap}"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  gotrue:
+    image: supabase/auth:v2.170.0
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      GOTRUE_API_HOST: 0.0.0.0
+      GOTRUE_API_PORT: 9999
+      API_EXTERNAL_URL: ${GOTRUE_EXTERNAL_URL:-http://localhost:9999}
+      GOTRUE_SITE_URL: ${FRONTEND_URL:-http://localhost:5173}
+      GOTRUE_DB_DRIVER: postgres
+      GOTRUE_DB_DATABASE_URL: postgres://gotrue_role:${GOTRUE_DB_PASSWORD}@postgres:5432/${POSTGRES_DB:-baodanmap}?search_path=auth
+      GOTRUE_JWT_SECRET: ${GOTRUE_LEGACY_JWT_SECRET:?GOTRUE_LEGACY_JWT_SECRET is required}
+      GOTRUE_JWT_KEYS: ${GOTRUE_JWT_KEYS:?GOTRUE_JWT_KEYS is required}
+      GOTRUE_JWT_ISSUER: ${GOTRUE_EXTERNAL_URL:-http://localhost:9999}
+      GOTRUE_JWT_AUD: ${GOTRUE_JWT_AUD:-authenticated}
+      GOTRUE_JWT_EXP: 3600
+      GOTRUE_DISABLE_SIGNUP: "false"
+      GOTRUE_MAILER_AUTOCONFIRM: "true"
+      GOTRUE_EXTERNAL_EMAIL_ENABLED: "true"
+    ports:
+      - "127.0.0.1:${GOTRUE_PORT:-9999}:9999"
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:9999/health"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  minio:
+    image: pgsty/minio:latest
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-baodanmap_minio}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?MINIO_ROOT_PASSWORD is required}
+    ports:
+      - "127.0.0.1:${MINIO_PORT:-9000}:9000"
+      - "127.0.0.1:${MINIO_CONSOLE_PORT:-9001}:9001"
+    volumes:
+      - minio_data:/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  migrate:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      MIGRATOR_DATABASE_URL: postgresql://migrator_role:${MIGRATOR_DB_PASSWORD}@postgres:5432/${POSTGRES_DB:-baodanmap}
+    command: ["./migrate"]
+    restart: "no"
+
+  api:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+      gotrue:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://api_role:${API_DB_PASSWORD}@postgres:5432/${POSTGRES_DB:-baodanmap}
+      GOTRUE_JWKS_URL: http://gotrue:9999/.well-known/jwks.json
+      GOTRUE_JWT_ISSUER: ${GOTRUE_EXTERNAL_URL:-http://localhost:9999}
+      GOTRUE_JWT_AUDIENCE: ${GOTRUE_JWT_AUD:-authenticated}
+      FRONTEND_URL: ${FRONTEND_URL:-http://localhost:5173}
+      MINIO_ENDPOINT: http://minio:9000
+    ports:
+      - "127.0.0.1:${API_PORT:-8000}:8000"
+    healthcheck:
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:8000/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        VITE_API_BASE_URL: ${VITE_API_BASE_URL:-http://localhost:8000}
+        VITE_GOTRUE_URL: ${VITE_GOTRUE_URL:-http://localhost:9999}
+    restart: unless-stopped
+    depends_on:
+      - api
+    ports:
+      - "127.0.0.1:5173:8080"
+
+volumes:
+  postgres_data:
+  minio_data:

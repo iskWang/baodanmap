@@ -1,0 +1,167 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-29T14:05:00.000Z",
+  "title": "Design System: BaoDanMap",
+  "extensions": {
+    "colorMeta": {
+      "teal-jade": {
+        "role": "primary",
+        "displayName": "Teal-Jade",
+        "canonical": "#0f766e",
+        "tonalRamp": [
+          "#062e2b",
+          "#094742",
+          "#0c5f59",
+          "#0f766e",
+          "#2b968e",
+          "#63bfb8",
+          "#99dad3",
+          "#e6f6f4"
+        ]
+      },
+      "persimmon-warm": {
+        "role": "secondary",
+        "displayName": "Persimmon-Warm",
+        "canonical": "#9a3f15",
+        "tonalRamp": [
+          "#4a1f0b",
+          "#733315",
+          "#9a3f15",
+          "#b84e1d",
+          "#dc7f50",
+          "#e9a582",
+          "#edc3ad",
+          "#fdf1ea"
+        ]
+      },
+      "porcelain-canvas": {
+        "role": "neutral",
+        "displayName": "Porcelain Canvas",
+        "canonical": "#f7f8f6",
+        "tonalRamp": [
+          "#172126",
+          "#2f3c44",
+          "#44535c",
+          "#63737d",
+          "#8d9ca6",
+          "#c2cbc2",
+          "#dfe4de",
+          "#f7f8f6"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "pane-title": {
+        "displayName": "Pane Title",
+        "purpose": "Primary heading for each split-desk work pane."
+      },
+      "section-heading": {
+        "displayName": "Section Heading",
+        "purpose": "Layer 1 / Layer 2 guided sections and policy group headers."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Policy summaries, guided options, and verbatim clause text."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Dual-status badges, quick symptom chips, and source locators."
+      }
+    },
+    "shadows": [
+      {
+        "name": "pane-ambient",
+        "value": "0 4px 18px rgba(23, 33, 38, 0.04)",
+        "purpose": "Default resting elevation for primary work panes and the 8-domain dock."
+      },
+      {
+        "name": "focus-lift",
+        "value": "0 10px 24px rgba(15, 118, 110, 0.14)",
+        "purpose": "Matched or selected tiles in the 8-domain icon dock."
+      }
+    ],
+    "motion": [
+      {
+        "name": "ease-out-expo",
+        "value": "cubic-bezier(0.22, 1, 0.36, 1)",
+        "purpose": "Smooth 250ms in-place dimming, focus lift, and accordion reveal."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "sm",
+        "value": "640px"
+      },
+      {
+        "name": "md",
+        "value": "900px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Primary forward action such as entering 2-layer guided clarification or saving a policy.",
+      "html": "<button class=\"ds-btn-primary\" type=\"button\">依此情境進入兩層引導</button>",
+      "css": ".ds-btn-primary { background: #0f766e; color: #ffffff; border: 1px solid transparent; border-radius: 8px; padding: 9px 15px; font-weight: 700; font-size: 13px; cursor: pointer; transition: background-color 160ms cubic-bezier(0.22, 1, 0.36, 1); } .ds-btn-primary:hover { background: #0c5f59; } .ds-btn-primary:focus-visible { outline: 2px solid #0f766e; outline-offset: 2px; }"
+    },
+    {
+      "name": "8-Domain Dock Tile",
+      "kind": "custom",
+      "refersTo": "dock-tile",
+      "description": "Single-row coverage domain tile that lifts on keyword match and dims in place when unmatched.",
+      "html": "<button class=\"ds-dock-tile ds-dock-tile--hit\" type=\"button\"><span class=\"ds-dock-label\">手術</span><span class=\"ds-dock-count\">3 項</span></button>",
+      "css": ".ds-dock-tile { border: 1.5px solid #dfe4de; background: #f1f3f0; color: #172126; border-radius: 12px; padding: 11px 14px; display: inline-flex; flex-direction: column; align-items: center; gap: 4px; cursor: pointer; } .ds-dock-tile--hit { background: #0f766e; border-color: #0f766e; color: #ffffff; box-shadow: 0 10px 24px rgba(15, 118, 110, 0.14); } .ds-dock-label { font-size: 13px; font-weight: 700; } .ds-dock-count { font-size: 11.5px; opacity: 0.9; }"
+    },
+    {
+      "name": "Dual-Status Badges",
+      "kind": "chip",
+      "description": "Separated circular-dot contract validity badge and square-glyph clause readiness badge.",
+      "html": "<div class=\"ds-badges\"><span class=\"ds-badge-ok\"><i class=\"ds-dot\"></i>有效</span><span class=\"ds-badge-ready\"><i class=\"ds-sq\"></i>條款已就緒</span></div>",
+      "css": ".ds-badges { display: inline-flex; gap: 6px; } .ds-badge-ok { display: inline-flex; align-items: center; gap: 5px; background: #e4f6ec; color: #135e3a; padding: 2px 8px; border-radius: 6px; font-size: 11.5px; font-weight: 700; } .ds-badge-ready { display: inline-flex; align-items: center; gap: 5px; background: #e6f6f4; color: #0d5e58; padding: 2px 8px; border-radius: 6px; font-size: 11.5px; font-weight: 700; } .ds-dot { width: 8px; height: 8px; border-radius: 50%; background: #135e3a; display: inline-block; } .ds-sq { width: 8px; height: 8px; border-radius: 2px; background: #0d5e58; display: inline-block; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Sunlit Clinic Desk",
+    "overview": "BaoDanMap V2 replaces the old V1 orienteering map and avoids monochrome all-blue SaaS card walls. It feels like a bright, calm, modern Taiwanese/Japanese personal medical-record and finance tool: crisp pure-white work panes resting over a sunlit warm-neutral porcelain ground, guided by a single-row 8-domain geometric SVG icon dock above a balanced 50/50 two-column workspace.",
+    "keyCharacteristics": [
+      "Bright warm-neutral porcelain ground (#f7f8f6) paired with crisp white panes (#ffffff)—never monochrome blue or dark-mode drama.",
+      "Single-row 8-domain SVG icon dock on desktop (4x2 thumb dock on mobile) with smooth in-place dimming during live keyword search.",
+      "Strict separation between Contract Validity (circular dot) and Clause Readiness (square glyphs) across all three zones.",
+      "Zero claim verdicts, zero upsell/gap-analysis copy, and zero stored OCR photos."
+    ],
+    "rules": [
+      {
+        "name": "The No-Monochrome-Blue Rule",
+        "body": "Keep the page canvas warm-neutral (#f7f8f6) and reserve Deep Teal-Jade (#0f766e) strictly for interactive focus and primary controls, balanced by Warm Persimmon (#9a3f15) on event callouts and boundary reminders.",
+        "section": "colors"
+      },
+      {
+        "name": "The Dual-Glyph Separation Rule",
+        "body": "Contract validity badges always pair text with circular dots, while clause readiness badges always pair text with square glyphs (filled for ready, dashed for draft, outlined for missing) so status never relies on hue alone.",
+        "section": "colors"
+      }
+    ],
+    "dos": [
+      "Do keep all 8 coverage domains in fixed order (01 住院 through 08 其他／未分類) and dim unmatched tiles in place during keyword search.",
+      "Do display 尚無此分類建檔紀錄，不代表您無相關保障 inside every empty territory view.",
+      "Do display 僅供參考，不得要求醫師依此改寫診斷書或處置 on every clause preview and comparison surface.",
+      "Do separate contract validity and clause readiness with both distinct labels and distinct shapes.",
+      "Do draw all icons from frontend/src/components/Icons.tsx in the unified 1.85px geometric stroke style, and honor prefers-reduced-motion: reduce.",
+      "Do write responsive rules in frontend/src/styles.css strictly Mobile-First (@media (min-width: ...))."
+    ],
+    "donts": [
+      "Don't introduce claim verdicts (支持/矛盾/不足/可理賠/符合給付), gap-analysis, or upsell copy anywhere in the UI.",
+      "Don't wash the page in monochrome blue or reintroduce V1 topographic contours / Course Magenta.",
+      "Don't place kickers/eyebrows above headings, one-sided colored stripes on rounded cards, or nested shadowed cards inside panes.",
+      "Don't store original or masked OCR photos; one-shot OCR must extract form text and immediately discard the image."
+    ]
+  },
+  "designMdFingerprint": {
+    "algorithm": "sha256",
+    "normalization": "lf-v1",
+    "digest": "905771b85ae12ab427b39c87f1535f0279434dbc41e90a986e4f52c36720409d"
+  }
+}

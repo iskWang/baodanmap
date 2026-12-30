@@ -1,0 +1,18 @@
+{
+  "eventMissing": "Medical event not found",
+  "eventDates": "event_date_end must not precede event_date_start",
+  "deleteConflict": "Concurrent note modification prevented deletion; please retry.",
+  "contextMissing": "Guided context not found",
+  "contextConflict": "Guided context conflict",
+  "contextInvalid": "Invalid guided context payload",
+  "factMissing": "Clinical fact not found",
+  "factConflict": "Clinical fact conflict",
+  "factInvalid": "Invalid clinical fact payload",
+  "factDates": "event_end_date must not precede event_start_date",
+  "noteMissing": "Note not found",
+  "noteDuplicate": "Note already exists for this event and coverage",
+  "noteInvalid": "Invalid event or coverage for note",
+  "noteConflict": "Note version conflict",
+  "noteDeleted": "Cannot update note for deleted event or coverage",
+  "noteStale": "Note was modified by another session; reload before saving."
+}

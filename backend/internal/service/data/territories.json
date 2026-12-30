@@ -1,0 +1,13 @@
+{
+  "empty_notice": "尚無此分類建檔紀錄，不代表您無相關保障",
+  "territories": [
+    {"code": "hospitalization", "label": "住院", "keywords": ["住院", "病房", "日額", "hospital"]},
+    {"code": "surgery", "label": "手術", "keywords": ["手術", "門診手術", "處置", "2-2-7", "2-2-6", "牙科", "青光眼", "白內障", "瘜肉", "surgery"]},
+    {"code": "actual_expense", "label": "實支實付", "keywords": ["實支", "雜費", "收據", "自費", "actual_expense"]},
+    {"code": "cancer", "label": "癌症", "keywords": ["癌症", "惡性腫瘤", "切片", "化療", "標靶", "cancer"]},
+    {"code": "critical_illness", "label": "重大傷病", "keywords": ["重大傷病", "重傷", "健保卡", "critical"]},
+    {"code": "accident", "label": "意外", "keywords": ["意外", "跌倒", "骨折", "車禍", "扭傷", "accident"]},
+    {"code": "life", "label": "壽險", "keywords": ["壽險", "身故", "失能", "life"]},
+    {"code": "other", "label": "其他／未分類", "keywords": ["其他", "other"]}
+  ]
+}
