@@ -1,0 +1,4 @@
+node_modules/
+.wrangler/
+api-go/src/api.wasm
+api-go/src/wasm_exec.js

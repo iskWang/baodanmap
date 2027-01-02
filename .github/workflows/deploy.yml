@@ -1,0 +1,144 @@
+name: Deploy Cloudflare Workers
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "cloudflare/**"
+      - "frontend/**"
+      - ".github/workflows/deploy.yml"
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: "Target Cloudflare environment"
+        required: true
+        default: "staging"
+        type: choice
+        options:
+          - staging
+          - production
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-${{ github.event.inputs.environment || 'staging' }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.25"
+
+      - name: Install Cloudflare workspace dependencies & typecheck
+        working-directory: cloudflare
+        run: |
+          bun install --frozen-lockfile
+          bun run typecheck
+
+      - name: Build Frontend SPA
+        working-directory: frontend
+        run: |
+          bun install --frozen-lockfile
+          bun run build
+
+      - name: Build Go WASM core
+        working-directory: cloudflare
+        run: |
+          cp "$(go env GOROOT)/lib/wasm/wasm_exec.js" api-go/src/wasm_exec.js
+          bun run build:go
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: cf-build-artifacts
+          retention-days: 1
+          path: |
+            frontend/dist
+            cloudflare/api-go/src/api.wasm
+            cloudflare/api-go/src/wasm_exec.js
+
+  deploy-staging:
+    needs: build
+    if: (github.event_name == 'push' || github.event.inputs.environment == 'staging') && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: staging
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Install Cloudflare workspace dependencies (no lifecycle scripts)
+        working-directory: cloudflare
+        run: bun install --frozen-lockfile --ignore-scripts
+
+      - name: Download build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: cf-build-artifacts
+
+      - name: Apply D1 schemas & deploy staging Workers
+        working-directory: cloudflare
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          bunx wrangler d1 execute AUTH_DB --remote --env staging -c edge-auth/wrangler.jsonc --file=schemas/auth.sql
+          bunx wrangler d1 execute DEMO_DB --remote --env staging -c demo-public/wrangler.jsonc --file=schemas/demo.sql
+          bunx wrangler deploy -c tenant-do/wrangler.jsonc --env staging
+          bunx wrangler deploy -c demo-public/wrangler.jsonc --env staging
+          bunx wrangler deploy -c api-go/wrangler.jsonc --env staging
+          bunx wrangler deploy -c edge-auth/wrangler.jsonc --env staging
+
+  deploy-production:
+    needs: build
+    if: github.event_name == 'workflow_dispatch' && github.event.inputs.environment == 'production' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Install Cloudflare workspace dependencies (no lifecycle scripts)
+        working-directory: cloudflare
+        run: bun install --frozen-lockfile --ignore-scripts
+
+      - name: Download build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: cf-build-artifacts
+
+      - name: Apply D1 schemas & deploy production Workers
+        working-directory: cloudflare
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          bunx wrangler d1 execute AUTH_DB --remote --env production -c edge-auth/wrangler.jsonc --file=schemas/auth.sql
+          bunx wrangler d1 execute DEMO_DB --remote --env production -c demo-public/wrangler.jsonc --file=schemas/demo.sql
+          bunx wrangler deploy -c tenant-do/wrangler.jsonc --env production
+          bunx wrangler deploy -c demo-public/wrangler.jsonc --env production
+          bunx wrangler deploy -c api-go/wrangler.jsonc --env production
+          bunx wrangler deploy -c edge-auth/wrangler.jsonc --env production

@@ -1,0 +1,36 @@
+{
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "baodanmap-api-go",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-09-25",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": false,
+  "services": [
+    {
+      "binding": "TENANT_DO_SERVICE",
+      "service": "baodanmap-tenant-do"
+    }
+  ],
+  "env": {
+    "staging": {
+      "name": "baodanmap-api-go-staging",
+      "workers_dev": false,
+      "services": [
+        {
+          "binding": "TENANT_DO_SERVICE",
+          "service": "baodanmap-tenant-do-staging"
+        }
+      ]
+    },
+    "production": {
+      "name": "baodanmap-api-go-production",
+      "workers_dev": false,
+      "services": [
+        {
+          "binding": "TENANT_DO_SERVICE",
+          "service": "baodanmap-tenant-do-production"
+        }
+      ]
+    }
+  }
+}

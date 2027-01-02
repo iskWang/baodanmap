@@ -1,0 +1,91 @@
+{
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "baodanmap-edge-auth",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-09-25",
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": {
+    "directory": "../../frontend/dist",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*", "/health"]
+  },
+  "d1_databases": [
+    {
+      "binding": "AUTH_DB",
+      "database_name": "baodanmap-auth-local",
+      "database_id": "00000000-0000-0000-0000-000000000001"
+    }
+  ],
+  "services": [
+    {
+      "binding": "DEMO_PUBLIC",
+      "service": "baodanmap-demo-public"
+    },
+    {
+      "binding": "API_GO",
+      "service": "baodanmap-api-go"
+    }
+  ],
+  "env": {
+    "staging": {
+      "name": "baodanmap-edge-auth-staging",
+      "workers_dev": false,
+      "routes": [
+        {
+          "pattern": "baodanmap-staging.joshwang.dev",
+          "custom_domain": true
+        }
+      ],
+      "vars": {
+        "APP_ENV": "staging"
+      },
+      "d1_databases": [
+        {
+          "binding": "AUTH_DB",
+          "database_name": "baodanmap-auth-staging",
+          "database_id": "REPLACE_WITH_STAGING_AUTH_DB_ID"
+        }
+      ],
+      "services": [
+        {
+          "binding": "DEMO_PUBLIC",
+          "service": "baodanmap-demo-public-staging"
+        },
+        {
+          "binding": "API_GO",
+          "service": "baodanmap-api-go-staging"
+        }
+      ]
+    },
+    "production": {
+      "name": "baodanmap-edge-auth-production",
+      "workers_dev": false,
+      "routes": [
+        {
+          "pattern": "baodanmap.joshwang.dev",
+          "custom_domain": true
+        }
+      ],
+      "vars": {
+        "APP_ENV": "production"
+      },
+      "d1_databases": [
+        {
+          "binding": "AUTH_DB",
+          "database_name": "baodanmap-auth-production",
+          "database_id": "REPLACE_WITH_PRODUCTION_AUTH_DB_ID"
+        }
+      ],
+      "services": [
+        {
+          "binding": "DEMO_PUBLIC",
+          "service": "baodanmap-demo-public-production"
+        },
+        {
+          "binding": "API_GO",
+          "service": "baodanmap-api-go-production"
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,22 @@
+{
+  "name": "baodanmap-cloudflare",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "build:go": "cd api-go/go-core && GOOS=js GOARCH=wasm go build -ldflags=\"-s -w\" -o ../src/api.wasm .",
+    "build:frontend": "cd ../frontend && bun install --frozen-lockfile && bun run build",
+    "dry-run:staging": "wrangler deploy --dry-run -c tenant-do/wrangler.jsonc --env staging && wrangler deploy --dry-run -c demo-public/wrangler.jsonc --env staging && wrangler deploy --dry-run -c api-go/wrangler.jsonc --env staging && wrangler deploy --dry-run -c edge-auth/wrangler.jsonc --env staging",
+    "dry-run:production": "wrangler deploy --dry-run -c tenant-do/wrangler.jsonc --env production && wrangler deploy --dry-run -c demo-public/wrangler.jsonc --env production && wrangler deploy --dry-run -c api-go/wrangler.jsonc --env production && wrangler deploy --dry-run -c edge-auth/wrangler.jsonc --env production"
+  },
+  "dependencies": {
+    "better-auth": "^1.7.32",
+    "kysely": "^0.29.10",
+    "kysely-d1": "^0.4.0"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261229.1",
+    "typescript": "^5.8.2",
+    "wrangler": "^4.135.0"
+  }
+}

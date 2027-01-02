@@ -1,0 +1,18 @@
+{
+  "compilerOptions": {
+    "target": "ES2024",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "strict": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "types": ["@cloudflare/workers-types"]
+  },
+  "include": [
+    "tenant-do/src/**/*.ts",
+    "demo-public/src/**/*.ts",
+    "api-go/src/**/*.ts",
+    "edge-auth/src/**/*.ts",
+    "wasm.d.ts"
+  ]
+}

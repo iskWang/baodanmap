@@ -1,0 +1,39 @@
+{
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "baodanmap-demo-public",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-09-25",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": false,
+  "d1_databases": [
+    {
+      "binding": "DEMO_DB",
+      "database_name": "baodanmap-demo-local",
+      "database_id": "00000000-0000-0000-0000-000000000002"
+    }
+  ],
+  "env": {
+    "staging": {
+      "name": "baodanmap-demo-public-staging",
+      "workers_dev": false,
+      "d1_databases": [
+        {
+          "binding": "DEMO_DB",
+          "database_name": "baodanmap-demo-staging",
+          "database_id": "REPLACE_WITH_STAGING_DEMO_DB_ID"
+        }
+      ]
+    },
+    "production": {
+      "name": "baodanmap-demo-public-production",
+      "workers_dev": false,
+      "d1_databases": [
+        {
+          "binding": "DEMO_DB",
+          "database_name": "baodanmap-demo-production",
+          "database_id": "REPLACE_WITH_PRODUCTION_DEMO_DB_ID"
+        }
+      ]
+    }
+  }
+}
