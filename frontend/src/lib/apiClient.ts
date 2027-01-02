@@ -4,6 +4,8 @@ import type { components } from "./apiContract.gen";
 
 type Schemas = components["schemas"];
 
+export const COOKIE_SESSION_TOKEN = "__baodanmap_cookie_session__";
+
 const territoryCodeSchema = z.enum([
   "hospitalization",
   "surgery",
@@ -140,6 +142,85 @@ export const clauseSectionApiSchema = z.object({
 }) satisfies z.ZodType<Schemas["ClauseSectionResponse"]>;
 export type ClauseSectionApiResponse = z.infer<typeof clauseSectionApiSchema>;
 
+// Demo D1 uses stable sample IDs, not the UUIDs required by the private API.
+const demoVersionSchema = z.object({
+  id: z.string().min(1),
+  insurer: z.string().min(1),
+  product_name: z.string().min(1),
+  version_label: z.string().min(1),
+  source_type: z.literal("synthetic_demo"),
+}).transform((row): ClauseVersionApiResponse => ({
+  id: row.id,
+  visibility: row.source_type,
+  insurer_name: row.insurer,
+  product_name: row.product_name,
+  product_code: null,
+  approval_doc_no: null,
+  source_type: "agent_matched",
+  source_url: null,
+  source_url_is_official: false,
+  file_sha256: null,
+  total_pages: null,
+  current_revision: 1,
+  readiness_status: "ready",
+  parse_warnings_json: [],
+  created_at: "",
+}));
+
+const demoSectionSchema = z.object({
+  id: z.string().min(1),
+  clause_version_id: z.string().min(1),
+  article_no: z.string().min(1),
+  page_no: z.number().int().positive(),
+  excerpt: z.string().min(1),
+}).transform((row): ClauseSectionApiResponse => ({
+  id: row.id,
+  clause_version_id: row.clause_version_id,
+  revision: 1,
+  visibility: "synthetic_demo",
+  section_no: row.article_no,
+  section_type: "other",
+  body_system_tags: [],
+  page_start: row.page_no,
+  page_end: row.page_no,
+  verbatim_text: row.excerpt,
+}));
+
+const demoVersionsSchema = z.array(clauseVersionApiSchema).or(
+  z.object({ items: z.array(demoVersionSchema) }).transform(({ items }) => items),
+);
+const demoSectionsSchema = z.array(clauseSectionApiSchema).or(
+  z.object({ items: z.array(demoSectionSchema) }).transform(({ items }) => items),
+);
+
+const coverageMapSchema = z.object({
+  schema_version: z.number().int().nonnegative(),
+  policies: z.array(z.object({
+    id: z.string().min(1),
+    insurer: z.string().min(1),
+    policy_tail: z.string(),
+    status: contractStatusSchema,
+    effective_date: z.string(),
+  })),
+  coverages: z.array(z.object({
+    id: z.string().min(1),
+    policy_id: z.string().min(1),
+    name: z.string().min(1),
+    categories_json: z.string().transform((json, ctx): unknown => {
+      try {
+        return JSON.parse(json);
+      } catch {
+        ctx.addIssue({ code: "custom", message: "保障分類格式不正確。" });
+        return z.NEVER;
+      }
+    }).pipe(z.array(z.preprocess(
+      (value) => value === "hospital" ? "hospitalization" : value,
+      territoryCodeSchema,
+    )).min(1)),
+    clause_readiness: z.enum(["ready", "draft", "missing"]),
+  })),
+});
+
 export const medicalEventApiSchema = z.object({
   id: z.string().uuid(),
   title: z.string(),
@@ -248,12 +329,15 @@ function buildUrl(baseUrl: string, path: string): string {
   return `${normalizedBase}${normalizedPath}`;
 }
 
-async function parseErrorResponse(res: Response): Promise<ApiError> {
+async function parseErrorResponse(res: Response, onAccountChanged?: () => void): Promise<ApiError> {
   let message = `API request failed with status ${res.status}`;
   let currentVersion: number | null = null;
   try {
-    const body = (await res.json()) as { detail?: unknown };
-    if (typeof body.detail === "string" && body.detail.trim()) {
+    const body = (await res.json()) as { detail?: unknown; error?: unknown };
+    if (res.status === 409 && body.error === "conflict: active session account changed") {
+      message = "登入帳號已變更，請重新確認登入狀態。";
+      onAccountChanged?.();
+    } else if (typeof body.detail === "string" && body.detail.trim()) {
       message = body.detail;
     } else {
       const parsedConflict = conflictDetailSchema.safeParse(body.detail);
@@ -269,12 +353,31 @@ async function parseErrorResponse(res: Response): Promise<ApiError> {
 }
 
 export function createApiClient(options: ApiClientOptions = {}) {
+  // Every request retains the identity it was created for, even after a cookie switch.
+  return Object.assign(createRequests(options), {
+    forUser: (userId: string, onAccountChanged?: () => void) =>
+      createRequests(options, userId, onAccountChanged),
+  });
+}
+
+function createRequests(options: ApiClientOptions, expectedUserId?: string, onAccountChanged?: () => void) {
   const baseUrl = options.baseUrl ?? env.VITE_API_BASE_URL;
   const fetchFn = options.fetchFn ?? fetch;
 
+  function requestHeaders(path: string, token?: string | null): Record<string, string> {
+    const headers: Record<string, string> = { Accept: "application/json" };
+    if (!token || path.startsWith("/api/v1/demo/")) return headers;
+    if (token !== COOKIE_SESSION_TOKEN) {
+      headers.Authorization = `Bearer ${token}`;
+    } else if (expectedUserId) {
+      headers["X-Expected-User-Id"] = expectedUserId;
+    }
+    return headers;
+  }
+
   async function requestJson<T>(
     path: string,
-    schema: z.ZodType<T>,
+    schema: z.ZodType<T, z.ZodTypeDef, unknown>,
     init: {
       readonly method?: string;
       readonly token?: string | null;
@@ -282,24 +385,20 @@ export function createApiClient(options: ApiClientOptions = {}) {
       readonly signal?: AbortSignal;
     } = {},
   ): Promise<T> {
-    const headers: Record<string, string> = {
-      Accept: "application/json",
-    };
-    if (init.token) {
-      headers["Authorization"] = `Bearer ${init.token}`;
-    }
+    const headers = requestHeaders(path, init.token);
     if (init.body !== undefined) {
       headers["Content-Type"] = "application/json";
     }
 
     const res = await fetchFn(buildUrl(baseUrl, path), {
       method: init.method ?? "GET",
+      credentials: "same-origin",
       headers,
       body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
       signal: init.signal,
     });
     if (!res.ok) {
-      throw await parseErrorResponse(res);
+      throw await parseErrorResponse(res, init.token === COOKIE_SESSION_TOKEN ? onAccountChanged : undefined);
     }
     const raw: unknown = await res.json();
     return schema.parse(raw);
@@ -315,17 +414,19 @@ export function createApiClient(options: ApiClientOptions = {}) {
   ): Promise<void> {
     const res = await fetchFn(buildUrl(baseUrl, path), {
       method: init.method,
-      headers: {
-        Authorization: `Bearer ${init.token}`,
-      },
+      credentials: "same-origin",
+      headers: { ...requestHeaders(path, init.token), "Content-Type": "application/json" },
       signal: init.signal,
     });
     if (!res.ok) {
-      throw await parseErrorResponse(res);
+      throw await parseErrorResponse(res, init.token === COOKIE_SESSION_TOKEN ? onAccountChanged : undefined);
     }
   }
 
   return {
+    getCoverageMap: (token: string, signal?: AbortSignal) =>
+      requestJson("/api/v1/coverage-map", coverageMapSchema, { token, signal }),
+
     listPolicies: (token: string, signal?: AbortSignal) =>
       requestJson("/api/v1/policies", z.array(policyApiSchema), {
         token,
@@ -494,14 +595,14 @@ export function createApiClient(options: ApiClientOptions = {}) {
     listDemoClauseVersions: (signal?: AbortSignal) =>
       requestJson(
         "/api/v1/demo/clause-versions",
-        z.array(clauseVersionApiSchema),
+        demoVersionsSchema,
         { signal },
       ),
 
     listDemoClauseSections: (clauseVersionId: string, signal?: AbortSignal) =>
       requestJson(
         `/api/v1/demo/clause-versions/${encodeURIComponent(clauseVersionId)}/sections`,
-        z.array(clauseSectionApiSchema),
+        demoSectionsSchema,
         { signal },
       ),
   };

@@ -10,6 +10,7 @@
     "dry-run:production": "wrangler deploy --dry-run -c tenant-do/wrangler.jsonc --env production && wrangler deploy --dry-run -c demo-public/wrangler.jsonc --env production && wrangler deploy --dry-run -c api-go/wrangler.jsonc --env production && wrangler deploy --dry-run -c edge-auth/wrangler.jsonc --env production"
   },
   "dependencies": {
+    "@better-auth/passkey": "1.7.32",
     "better-auth": "^1.7.32",
     "kysely": "^0.29.10",
     "kysely-d1": "^0.4.0"

@@ -18,7 +18,10 @@ import {
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AppShell } from "../components/AppShell/AppShell";
 import { AuthPage } from "../routes/auth";
-import { ApiError, createApiClient } from "../lib/apiClient";
+import { z } from "zod";
+import { ApiError, COOKIE_SESSION_TOKEN, createApiClient } from "../lib/apiClient";
+import { createAuthClient } from "../lib/authClient";
+import { parseEnv } from "../lib/env";
 import { normalizeMaskedPolicyNumber } from "../lib/apiAdapter";
 import {
   V2_STORAGE_KEY,
@@ -29,6 +32,7 @@ import {
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 const POLICY_A_ID = "11111111-1111-4111-8111-111111111111";
@@ -60,6 +64,83 @@ function deferred<T>() {
 }
 
 describe("V2 API client & adapter contracts", () => {
+  it("defaults to relative URLs, validates overrides and keeps cookie auth out of headers", async () => {
+    expect(parseEnv({})).toEqual({ VITE_API_BASE_URL: "" });
+    expect(parseEnv({ VITE_API_BASE_URL: "  " }).VITE_API_BASE_URL).toBe("");
+    expect(() => parseEnv({ VITE_API_BASE_URL: "not a URL" })).toThrow(z.ZodError);
+    const send = vi.fn<typeof fetch>(async (_url, init) =>
+      init?.method === "DELETE" ? new Response(null, { status: 204 }) : jsonResponse([]),
+    );
+    const client = createApiClient({ fetchFn: send });
+    await client.listDemoClauseVersions();
+    await client.listPolicies(COOKIE_SESSION_TOKEN);
+    await client.deletePolicy(COOKIE_SESSION_TOKEN, POLICY_A_ID);
+    await client.deletePolicy("jwt-user", POLICY_A_ID);
+    expect(send.mock.calls.map(([path, init]) => [
+      path, init?.credentials, new Headers(init?.headers).get("Authorization"),
+    ])).toEqual([
+      ["/api/v1/demo/clause-versions", "same-origin", null],
+      ["/api/v1/policies", "same-origin", null],
+      [`/api/v1/policies/${POLICY_A_ID}`, "same-origin", null],
+      [`/api/v1/policies/${POLICY_A_ID}`, "same-origin", "Bearer jwt-user"],
+    ]);
+  });
+
+  it("binds cookie reads and writes to the initiating user without leaking identity on demo or bearer requests", async () => {
+    const send = vi.fn<typeof fetch>(async (_url, init) =>
+      init?.method === "GET" ? jsonResponse([]) : jsonResponse({ error: "conflict: active session account changed" }, 409),
+    );
+    const client = createApiClient({ fetchFn: send });
+    const accountA = client.forUser("owner-a");
+    const accountB = client.forUser("owner-b");
+    await accountA.listDemoClauseVersions();
+    await accountB.listPolicies(COOKIE_SESSION_TOKEN);
+    await expect(accountB.deletePolicy("bearer", POLICY_A_ID)).rejects.toMatchObject({ status: 409 });
+    await expect(accountA.createMedicalEvent(COOKIE_SESSION_TOKEN, { title: "draft" })).rejects.toMatchObject({ status: 409 });
+    await expect(accountA.upsertGuidedContext(COOKIE_SESSION_TOKEN, EVENT_ID, {})).rejects.toMatchObject({ status: 409 });
+    await expect(accountA.updateMedicalEvent(COOKIE_SESSION_TOKEN, EVENT_ID, { title: "draft" })).rejects.toMatchObject({ status: 409 });
+    await expect(accountB.deletePolicy(COOKIE_SESSION_TOKEN, POLICY_A_ID)).rejects.toMatchObject({ status: 409 });
+    expect(send.mock.calls.map(([, init]) => [
+      init?.method, new Headers(init?.headers).get("X-Expected-User-Id"),
+    ])).toEqual([
+      ["GET", null], ["GET", "owner-b"], ["DELETE", null],
+      ["POST", "owner-a"], ["PUT", "owner-a"], ["PATCH", "owner-a"], ["DELETE", "owner-b"],
+    ]);
+  });
+
+  it("normalizes synthetic demo-public versions and sections without requiring UUIDs", async () => {
+    const client = createApiClient({
+      fetchFn: async (url) => String(url).endsWith("/demo-clause-v1/sections")
+        ? jsonResponse({ items: [{
+            id: "demo-sec-1", clause_version_id: "demo-clause-v1",
+            article_no: "第 5 條", page_no: 2, excerpt: "範例原文",
+          }] })
+        : jsonResponse({ items: [{
+            id: "demo-clause-v1", insurer: "範例人壽", product_name: "範例險",
+            version_label: "2026-demo", source_type: "synthetic_demo",
+          }] }),
+    });
+    const [version] = await client.listDemoClauseVersions();
+    expect(version).toMatchObject({
+      id: "demo-clause-v1", insurer_name: "範例人壽", product_name: "範例險",
+      visibility: "synthetic_demo", source_url_is_official: false,
+    });
+    const [section] = await client.listDemoClauseSections(version!.id);
+    expect(section).toMatchObject({
+      id: "demo-sec-1", clause_version_id: "demo-clause-v1", visibility: "synthetic_demo",
+      section_no: "第 5 條", page_start: 2, page_end: 2, verbatim_text: "範例原文",
+    });
+  });
+
+  it.each([null, {}, { items: [{}] }, { items: "not an array" }])(
+    "rejects a missing or malformed demo payload: %j",
+    async (body) => {
+      const client = createApiClient({ fetchFn: async () => jsonResponse(body) });
+      await expect(client.listDemoClauseVersions()).rejects.toBeInstanceOf(z.ZodError);
+      await expect(client.listDemoClauseSections("unknown")).rejects.toBeInstanceOf(z.ZodError);
+    },
+  );
+
   it("enforces masked trailing digits only for policy numbers", () => {
     expect(normalizeMaskedPolicyNumber("****1234")).toBe("****1234");
     expect(normalizeMaskedPolicyNumber("1234")).toBe("****1234");
@@ -177,6 +258,8 @@ function OnlineProbe() {
       <div data-testid="note-save-state">{ws.noteSaveState}</div>
       <div data-testid="policy-count">{ws.policies.length}</div>
       <div data-testid="first-insurer">{ws.policies[0]?.insurerName ?? ""}</div>
+      <div data-testid="first-coverage">{ws.coverages[0]?.displayName} {ws.coverages[0]?.territories.join(",")}</div>
+      <div data-testid="sync-error">{ws.syncError}</div>
       <div data-testid="event-memo">{ws.events[0]?.personalMemo ?? ""}</div>
       <div data-testid="conflict-cov">{ws.noteConflict?.coverageId ?? ""}</div>
       <div data-testid="conflict-ver">
@@ -249,6 +332,48 @@ function OnlineProbe() {
 }
 
 describe("V2WorkspaceProvider race-safety, tenant isolation, and offline masking", () => {
+  it("falls back from cookie policies 404 to the tenant coverage map", async () => {
+    const send = vi.fn<typeof fetch>(async (url) => {
+      if (url === "/api/v1/policies") return jsonResponse({ error: "not found" }, 404);
+      if (url !== "/api/v1/coverage-map") throw new Error("Unexpected endpoint");
+      return jsonResponse({
+        schema_version: 2,
+        policies: [{ id: "p", insurer: "雲端人壽", policy_tail: "1234", status: "active", effective_date: "2026-01-01" }],
+        coverages: [{ id: "c", policy_id: "p", name: "住院附加保障", categories_json: '["hospital","surgery"]', clause_readiness: "draft" }],
+      });
+    });
+    render(
+      <V2WorkspaceProvider initialAuthToken={COOKIE_SESSION_TOKEN} apiClient={createApiClient({ fetchFn: send })}>
+        <OnlineProbe />
+      </V2WorkspaceProvider>,
+    );
+    await waitFor(() => expect(screen.getByTestId("sync-status")).toHaveTextContent("synced"));
+    expect(screen.getByTestId("sync-error")).toBeEmptyDOMElement();
+    expect(screen.getByTestId("first-insurer")).toHaveTextContent("雲端人壽");
+    expect(screen.getByTestId("first-coverage")).toHaveTextContent("住院附加保障 hospitalization,surgery");
+    fireEvent.click(screen.getByText("add-delayed-policy-a"));
+    expect(screen.getByTestId("sync-error")).toHaveTextContent("這次變更沒有儲存");
+    fireEvent.click(screen.getByText("create-and-edit-event"));
+    expect(screen.getByTestId("sync-error")).toHaveTextContent("目前只能查看保障地圖");
+    expect(screen.getByTestId("policy-count")).toHaveTextContent("1");
+    expect(send.mock.calls.map(([url]) => url)).toEqual(["/api/v1/policies", "/api/v1/coverage-map"]);
+    expect(new Headers(send.mock.calls[1]?.[1]?.headers).has("authorization")).toBe(false);
+  });
+
+  it.each([[COOKIE_SESSION_TOKEN, 403], ["jwt-user", 404]] as const)(
+    "does not fall back for %s with status %i",
+    async (token, status) => {
+      const send = vi.fn<typeof fetch>(async () => jsonResponse({}, status));
+      render(
+        <V2WorkspaceProvider initialAuthToken={token} apiClient={createApiClient({ fetchFn: send })}>
+          <OnlineProbe />
+        </V2WorkspaceProvider>,
+      );
+      await waitFor(() => expect(screen.getByTestId("sync-status")).toHaveTextContent("error"));
+      expect(send.mock.calls.map(([url]) => url)).not.toContain("/api/v1/coverage-map");
+    },
+  );
+
   it("blocks full policy numbers even in unauthenticated offline mode without writing localStorage", () => {
     const store = new Map<string, string>();
     Object.defineProperty(window, "localStorage", {
@@ -281,6 +406,52 @@ describe("V2WorkspaceProvider race-safety, tenant isolation, and offline masking
       /請勿輸入完整保單號/,
     );
     expect(window.localStorage.getItem(V2_STORAGE_KEY)).toBeNull();
+  });
+
+  it("clears A and rechecks a cookie mismatch on a note write without a false version conflict", async () => {
+    const created = "2026-12-30T00:00:00Z";
+    const event = {
+      id: EVENT_ID, title: "範例", keyword_query: null, event_date_start: null,
+      event_date_end: null, followup_date: null, stage: "post_treatment", created_at: created,
+    };
+    const coverage = {
+      id: COVERAGE_1_ID, policy_id: POLICY_A_ID, clause_version_id: null, coverage_role: "main",
+      territory_categories: ["hospitalization"], display_name: "主約", effective_date: "2022-01-01",
+      terminated_date: null, sum_insured_note: null, endorsement_note: null,
+      status: "active", clause_readiness: "missing", created_at: created,
+    };
+    const sessionFetch = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ session: { id: "s" }, user: { id: "owner-a", email: "a@example.com" } }))
+      .mockResolvedValueOnce(jsonResponse(null));
+    const apiClient = createApiClient({ fetchFn: async (input, init) => {
+      const path = String(input);
+      expect(new Headers(init?.headers).get("X-Expected-User-Id")).toBe("owner-a");
+      if (path.endsWith("/medical-events")) return jsonResponse([event]);
+      if (path.endsWith("/comparison")) return jsonResponse({
+        boundary_notice: "僅供參考", event, guided_context: null, clinical_facts: [],
+        coverages: [{
+          coverage, insurer_name: "甲人壽", policy_number_masked: null, clause_version: null, excerpts: [],
+          note: { id: NOTE_1_ID, medical_event_id: EVENT_ID, coverage_id: COVERAGE_1_ID,
+            reviewed: false, personal_memo: "A memo", version: 1, updated_at: created },
+          effective_at_event_notice: null,
+        }],
+      });
+      if (path.endsWith(`/notes/${COVERAGE_1_ID}`) && init?.method === "PUT") {
+        return jsonResponse({ error: "conflict: active session account changed" }, 409);
+      }
+      return jsonResponse([]);
+    } });
+    render(
+      <V2WorkspaceProvider authClient={createAuthClient({ fetchFn: sessionFetch })} apiClient={apiClient}>
+        <OnlineProbe />
+      </V2WorkspaceProvider>,
+    );
+    await waitFor(() => expect(screen.getByTestId("event-memo")).toHaveTextContent("A memo"));
+    fireEvent.click(screen.getByText("memo-1"));
+    await waitFor(() => expect(sessionFetch).toHaveBeenCalledTimes(2));
+    expect(screen.getByTestId("event-memo")).toBeEmptyDOMElement();
+    expect(screen.getByTestId("conflict-cov")).toBeEmptyDOMElement();
+    expect(screen.getByTestId("note-save-state")).toHaveTextContent("idle");
   });
 
   it("targets the displayed memo coverage, queues rapid memo puts, preserves other conflicts, avoids temp IDs, and clears state on account switch", async () => {
@@ -1396,6 +1567,7 @@ describe("V2WorkspaceProvider race-safety, tenant isolation, and offline masking
 
     await waitFor(() => {
       expect(screen.getByTestId("sync-status")).toHaveTextContent("synced");
+      expect(screen.getByTestId("active-event-id")).toHaveTextContent(EVENT_ID);
     });
     // Null event_date_start must remain empty string (never replaced by created_at).
     expect(screen.getByTestId("blank-date")).toHaveTextContent("");
@@ -1409,10 +1581,9 @@ describe("V2WorkspaceProvider race-safety, tenant isolation, and offline masking
         NEW_EVENT_SERVER_ID,
         NEW_EVENT_SERVER_ID,
       ]);
+      // The transport observes the PUT before React commits the server UUID.
+      expect(screen.getByTestId("active-event-id")).toHaveTextContent(NEW_EVENT_SERVER_ID);
     });
-    expect(screen.getByTestId("active-event-id")).toHaveTextContent(
-      NEW_EVENT_SERVER_ID,
-    );
   });
 
   it("reloads only the targeted conflicted coverage while preserving other conflicts and guided drafts, and clears temp-ID no-coverage error once saved", async () => {
@@ -2343,19 +2514,31 @@ describe("V2WorkspaceProvider race-safety, tenant isolation, and offline masking
     expect(screen.getByTestId("demo-mode")).toHaveTextContent("demo");
   });
 
-  it("signs into online mode through AppShell GoTrue login form and clears session on logout", async () => {
+  it("signs in through AppShell with Better Auth Passkey, syncs via cookie and revokes on logout", async () => {
     const seenAuthHeaders: Array<string | null> = [];
+    const authRequests: string[] = [];
+    vi.stubGlobal("scrollTo", vi.fn());
+    const bytes = Uint8Array.of(1, 2, 3).buffer;
+    vi.stubGlobal("PublicKeyCredential", class {});
+    vi.stubGlobal("navigator", Object.create(window.navigator, {
+      credentials: { value: {
+        create: vi.fn(),
+        get: vi.fn(async () => ({
+          id: "AQID", rawId: bytes, type: "public-key",
+          response: { authenticatorData: bytes, clientDataJSON: bytes, signature: bytes },
+          getClientExtensionResults: () => ({}),
+        })),
+      } },
+    }));
     vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
-      if (url.includes("/token?grant_type=password")) {
-        return jsonResponse({
-          access_token: "gotrue-jwt-real-user",
-          token_type: "bearer",
-          user: { id: "user-1", email: "user@example.com" },
-        });
+      seenAuthHeaders.push(new Headers(init?.headers).get("Authorization"));
+      if (url.includes("/api/auth/")) authRequests.push(new URL(url).pathname);
+      if (url.endsWith("/passkey/generate-authenticate-options")) return jsonResponse({ challenge: "AQID" });
+      if (url.endsWith("/passkey/verify-authentication")) {
+        return jsonResponse({ session: { id: "session" }, user: { id: "user-1", email: "user@example.com" } });
       }
-      const auth = new Headers(init?.headers).get("Authorization");
-      seenAuthHeaders.push(auth);
+      if (url.endsWith("/sign-out")) return jsonResponse({ success: true });
       if (url.endsWith("/api/v1/policies")) {
         return jsonResponse([
           {
@@ -2413,15 +2596,7 @@ describe("V2WorkspaceProvider race-safety, tenant isolation, and offline masking
       "offline",
     );
     fireEvent.click(screen.getByRole("link", { name: "登入／註冊" }));
-    const signInTab = await screen.findByRole("tab", { name: "登入" });
-    fireEvent.click(signInTab);
-    fireEvent.change(screen.getByLabelText("電子郵件"), {
-      target: { value: "user@example.com" },
-    });
-    fireEvent.change(screen.getByLabelText("密碼"), {
-      target: { value: "secret123" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "登入" }));
+    fireEvent.click(await screen.findByRole("button", { name: "使用 Passkey 登入" }));
 
     await waitFor(() => {
       expect(screen.getByTestId("shell-online")).toHaveTextContent("online");
@@ -2431,14 +2606,18 @@ describe("V2WorkspaceProvider race-safety, tenant isolation, and offline masking
         "線上登入驗證人壽",
       );
     });
-    expect(seenAuthHeaders).toContain("Bearer gotrue-jwt-real-user");
+    expect(seenAuthHeaders.every((header) => header === null)).toBe(true);
 
     fireEvent.click(screen.getByRole("button", { name: "帳號選單" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "登出" }));
     expect(
-      await screen.findByRole("tab", { name: "登入" }),
+      await screen.findByRole("button", { name: "使用 Google 繼續" }),
     ).toBeInTheDocument();
-    vi.unstubAllGlobals();
+    await waitFor(() => expect(authRequests).toEqual([
+      "/api/auth/passkey/generate-authenticate-options",
+      "/api/auth/passkey/verify-authentication",
+      "/api/auth/sign-out",
+    ]));
   });
 
   it("isolates failed date PATCH, retries failed event writes, resumes partial policy creation without destructive DELETE, and prevents offline phantom duplicates", async () => {

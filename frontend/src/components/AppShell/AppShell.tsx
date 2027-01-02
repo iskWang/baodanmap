@@ -7,7 +7,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { createAuthClient } from "../../lib/authClient";
+import { PasskeyManagerModal } from "../PasskeyManagerModal";
 import {
   animateSlidingIndicator,
   prefersReducedMotion,
@@ -25,6 +25,7 @@ import {
   LogOutIcon,
   PlusIcon,
   SearchIcon,
+  ShieldCheckIcon,
   UserIcon,
   XIcon,
 } from "../Icons";
@@ -382,6 +383,8 @@ export function AppShell({
     startOnboardingTour,
     authToken,
     authEmail,
+    authUserId,
+    authClient,
     signOut,
     isAuthenticatedOnline,
     storageError,
@@ -396,6 +399,8 @@ export function AppShell({
   } = useV2Workspace();
 
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+  const [managePasskeys, setManagePasskeys] = useState(false);
+  const accountTrigger = useRef<HTMLButtonElement>(null);
   const accountMenuRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -438,8 +443,7 @@ export function AppShell({
   const handleSignOut = () => {
     if (!confirmDiscardIfUnsaved()) return;
     setAccountMenuOpen(false);
-    const client = createAuthClient();
-    void signOut({ revokeFn: (token) => client.signOut(token) });
+    void signOut();
     void navigate({ to: "/auth", replace: true });
   };
 
@@ -487,6 +491,7 @@ export function AppShell({
               <div ref={accountMenuRef} className="v2-account-menu">
                 <button
                   type="button"
+                  ref={accountTrigger}
                   className="v2-account-trigger"
                   aria-expanded={accountMenuOpen}
                   aria-haspopup="menu"
@@ -514,6 +519,21 @@ export function AppShell({
                         {authEmail ?? "雲端個人空間"}
                       </span>
                     </div>
+                    {isAuthenticatedOnline && authUserId && (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className="v2-account-dropdown-item"
+                        aria-haspopup="dialog"
+                        onClick={() => {
+                          setAccountMenuOpen(false);
+                          setManagePasskeys(true);
+                        }}
+                      >
+                        <ShieldCheckIcon size={15} />
+                        <span>管理 Passkey</span>
+                      </button>
+                    )}
                     <button
                       type="button"
                       role="menuitem"
@@ -548,6 +568,17 @@ export function AppShell({
           </div>
         </div>
       </header>
+
+      {managePasskeys && isAuthenticatedOnline && authUserId && (
+        <PasskeyManagerModal
+          client={authClient}
+          expectedUserId={authUserId}
+          onClose={() => {
+            setManagePasskeys(false);
+            accountTrigger.current?.focus();
+          }}
+        />
+      )}
 
       <OnboardingTourBar />
 

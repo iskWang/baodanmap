@@ -299,6 +299,55 @@
   background: var(--v2-contract-terminated-bg);
 }
 
+.passkey-manager {
+  width: min(420px, calc(100% - 32px));
+  max-height: calc(100dvh - 32px);
+  overflow: auto;
+  padding: 20px;
+  color: var(--v2-ink);
+  background: var(--v2-surface);
+  border: 1px solid var(--v2-border);
+  border-radius: var(--v2-radius-lg);
+  box-shadow: 0 12px 28px rgba(23, 33, 38, 0.12);
+}
+
+.passkey-manager::backdrop {
+  background: rgba(23, 33, 38, 0.4);
+}
+
+.passkey-manager header,
+.passkey-manager li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  overflow-wrap: anywhere;
+}
+
+.passkey-manager ul {
+  padding: 0;
+  list-style: none;
+}
+
+.passkey-manager li {
+  padding: 8px 0;
+  border-bottom: 1px solid var(--v2-border);
+}
+
+.passkey-manager li button {
+  color: var(--v2-contract-terminated-fg);
+}
+
+.passkey-manager form {
+  display: grid;
+  gap: 10px;
+  margin-top: 18px;
+}
+
+.passkey-manager .v2-btn {
+  min-height: 44px;
+}
+
 .v2-mobile-nav {
   position: fixed;
   left: 0;

@@ -24,11 +24,13 @@ import {
 } from "../data/v2WorkspaceData";
 import {
   ApiError,
+  COOKIE_SESSION_TOKEN,
   createApiClient,
   type ClauseSectionApiResponse,
   type ClauseVersionApiResponse,
   type ApiClient,
 } from "../lib/apiClient";
+import { authError, createAuthClient, type AuthClient } from "../lib/authClient";
 import {
   buildDomainRequirementsPayload,
   buildEventFromComparisonApi,
@@ -41,26 +43,28 @@ import {
 } from "../lib/apiAdapter";
 
 export const V2_STORAGE_KEY = "baodanmap.v2_workspace.v2";
-export const AUTH_RETURNING_STORAGE_KEY = "baodanmap.auth_returning";
 export const AUTH_TOUR_DISMISSED_KEY = "baodanmap.tour_dismissed";
 export const AUTH_LOGOUT_SYNC_KEY = "baodanmap.auth_logout_sync";
+export const AUTH_SESSION_SYNC_KEY = "baodanmap.auth_session_sync";
 const AUTH_BROADCAST_CHANNEL = "baodanmap.auth_channel";
 
-export function readHasReturningAccount(): boolean {
+function broadcastAuthChange(type: "logout" | "session_changed", senderId: string) {
+  const eventId = `${senderId}:${Date.now()}:${Math.random().toString(36).slice(2)}`;
+  const key = type === "logout" ? AUTH_LOGOUT_SYNC_KEY : AUTH_SESSION_SYNC_KEY;
   try {
-    if (typeof window === "undefined" || !window.localStorage) return false;
-    return window.localStorage.getItem(AUTH_RETURNING_STORAGE_KEY) === "1";
+    // Storage and channel carry only opaque identifiers, never account data.
+    window.localStorage.setItem(key, eventId);
   } catch {
-    return false;
+    // BroadcastChannel can still notify peers when browser storage is disabled.
   }
-}
-
-export function markReturningAccount(): void {
-  try {
-    if (typeof window === "undefined" || !window.localStorage) return;
-    window.localStorage.setItem(AUTH_RETURNING_STORAGE_KEY, "1");
-  } catch {
-    // Ignore storage errors in private/restricted browsers.
+  if (typeof BroadcastChannel !== "undefined") {
+    try {
+      const channel = new BroadcastChannel(AUTH_BROADCAST_CHANNEL);
+      channel.postMessage({ type, senderId, eventId });
+      channel.close();
+    } catch {
+      // Storage events remain available in browsers without working channels.
+    }
   }
 }
 
@@ -259,8 +263,46 @@ function formatSyncError(err: unknown): string {
   return "與後端伺服器同步失敗，請稍後再試。";
 }
 
+async function loadCoverageMap(api: Pick<ApiClient, "getCoverageMap">, signal: AbortSignal) {
+  const { policies, coverages } = await api.getCoverageMap(COOKIE_SESSION_TOKEN, signal);
+  const policiesById = new Map(policies.map((p) => [p.id, p]));
+  return buildPoliciesFromApi({
+    policies: policies.map((p) => ({
+      id: p.id,
+      insurer_name: p.insurer,
+      policy_number_masked: `****${p.policy_tail.slice(-4).replace(/^\*+/, "")}`,
+      effective_date: p.effective_date,
+      status: p.status,
+      created_at: "",
+    })),
+    coverages: coverages.map((coverage) => {
+      const policy = policiesById.get(coverage.policy_id);
+      if (!policy) throw new Error("保障項目找不到對應保單，請重新整理。");
+      return {
+        id: coverage.id,
+        policy_id: policy.id,
+        display_name: coverage.name,
+        territory_categories: coverage.categories_json,
+        status: policy.status,
+        effective_date: policy.effective_date,
+        coverage_role: "main",
+        clause_readiness: coverage.clause_readiness === "draft"
+          ? "draft_pending_check" : coverage.clause_readiness,
+        clause_version_id: null,
+        terminated_date: null,
+        sum_insured_note: null,
+        endorsement_note: null,
+        created_at: "",
+      };
+    }),
+    clausesById: new Map(),
+    sectionsByClauseId: new Map(),
+  });
+}
+
 export interface AuthSessionInput {
   readonly accessToken: string;
+  readonly userId?: string;
   readonly email: string | null;
 }
 
@@ -277,14 +319,20 @@ export interface V2WorkspaceContextValue {
   readonly exitOnboardingTour: (options?: {
     readonly markDismissed?: boolean;
   }) => void;
+  readonly authClient: AuthClient;
+  readonly isAuthChecking: boolean;
   readonly authToken: string | null;
   readonly authEmail: string | null;
+  readonly authUserId: string | null;
   readonly setAuthToken: (token: string | null) => void;
   readonly setAuthSession: (session: AuthSessionInput | null) => void;
   readonly signOut: (options?: {
-    readonly revokeFn?: (token: string) => Promise<boolean>;
+    readonly revokeFn?: () => Promise<boolean>;
+    readonly revokeTimeoutMs?: number;
   }) => Promise<void>;
   readonly signedOutNotice: string | null;
+  readonly signOutRevokeFailed: boolean;
+  readonly retryRemoteSignOut: (revokeFn?: () => Promise<boolean>) => Promise<boolean>;
   readonly clearSignedOutNotice: () => void;
   readonly getLogoutSyncSeq: () => number;
   readonly subscribeLogout: (listener: () => void) => () => void;
@@ -343,11 +391,12 @@ const V2WorkspaceContext = createContext<V2WorkspaceContextValue | null>(null);
 
 export function V2WorkspaceProvider({
   children,
-  initialDemoMode = true,
-  initialAuthToken = null,
+  initialDemoMode,
+  initialAuthToken,
   initialAuthEmail = null,
   initialTourActive = false,
   apiClient: injectedApiClient,
+  authClient: injectedAuthClient,
 }: {
   readonly children: ReactNode;
   readonly initialDemoMode?: boolean;
@@ -355,13 +404,21 @@ export function V2WorkspaceProvider({
   readonly initialAuthEmail?: string | null;
   readonly initialTourActive?: boolean;
   readonly apiClient?: ApiClient;
+  readonly authClient?: AuthClient;
 }) {
-  const apiClient = useMemo(
-    () => injectedApiClient ?? createApiClient(),
-    [injectedApiClient],
+  const authClient = useMemo(
+    () => injectedAuthClient ?? createAuthClient(),
+    [injectedAuthClient],
   );
+  const [sessionCheck, setSessionCheck] = useState<{ broadcast: boolean } | null>(
+    initialAuthToken === undefined && initialDemoMode === undefined && !initialTourActive
+      ? { broadcast: true } : null,
+  );
+  const sessionCheckRef = useRef<AbortController | null>(null);
+  const [authUserId, setAuthUserId] = useState<string | null>(null);
+  const baseApiClient = useMemo(() => injectedApiClient ?? createApiClient(), [injectedApiClient]);
   const [isDemoMode, setDemoModeState] = useState<boolean>(
-    initialTourActive ? true : initialDemoMode,
+    initialTourActive || (initialDemoMode ?? false),
   );
   const [isTourActive, setIsTourActive] = useState<boolean>(initialTourActive);
   const [tourStep, setTourStep] = useState<OnboardingTourStep>(1);
@@ -369,10 +426,13 @@ export function V2WorkspaceProvider({
     readTourDismissed(),
   );
   const [authToken, setAuthTokenState] = useState<string | null>(
-    initialAuthToken,
+    initialAuthToken ?? null,
   );
   const [authEmail, setAuthEmail] = useState<string | null>(initialAuthEmail);
+  const isAuthChecking = sessionCheck !== null && !authToken;
+  const [coverageMapOnly, setCoverageMapOnly] = useState(false);
   const [signedOutNotice, setSignedOutNotice] = useState<string | null>(null);
+  const [signOutRevokeFailed, setSignOutRevokeFailed] = useState(false);
   const [homeKeyword, setHomeKeyword] = useState<string>("");
   const [persisted, setPersisted] = useState<PersistedV2State>(() =>
     readPersistedV2(),
@@ -405,7 +465,7 @@ export function V2WorkspaceProvider({
   const accountEpochRef = useRef<number>(0);
   const logoutSyncSeqRef = useRef<number>(0);
   const logoutListenersRef = useRef<Set<() => void>>(new Set());
-  const seenLogoutEventIdsRef = useRef<Set<string>>(new Set());
+  const seenAuthEventIdsRef = useRef<Set<string>>(new Set());
   const tabIdRef = useRef<string>(
     `tab-${Math.random().toString(36).slice(2)}-${Date.now()}`,
   );
@@ -493,6 +553,7 @@ export function V2WorkspaceProvider({
     setServerPolicies([]);
     setServerEvents([]);
     setSyncStatus("idle");
+    setCoverageMapOnly(false);
     setSyncError(null);
     setHasFailedEventWrites(false);
     setHasInFlightEventWrites(false);
@@ -515,11 +576,13 @@ export function V2WorkspaceProvider({
     (next: string | null) => {
       if (next !== authToken) {
         resetOnlineSessionState();
+        setAuthUserId(null);
       }
       setAuthTokenState(next);
       if (next === null) {
         setAuthEmail(null);
       } else {
+        setSignOutRevokeFailed(false);
         setSignedOutNotice(null);
       }
     },
@@ -527,21 +590,34 @@ export function V2WorkspaceProvider({
   );
 
   const setAuthSession = useCallback(
-    (session: AuthSessionInput | null) => {
+    (session: AuthSessionInput | null, broadcast = true) => {
       const nextToken = session?.accessToken ?? null;
-      if (nextToken !== authToken) {
+      const nextId = session?.userId ?? null;
+      sessionCheckRef.current?.abort();
+      setSessionCheck(null);
+      if (nextToken !== authToken || nextId !== authUserId || session?.email !== authEmail) {
         resetOnlineSessionState();
+        setHomeKeyword("");
+        setActiveEventId(null);
+        if (authUserId !== null && nextId !== authUserId) {
+          clearStoredPersonalCache();
+          setPersisted(EMPTY_PERSISTED);
+        }
       }
+      setAuthUserId(nextId);
       setAuthTokenState(nextToken);
       setAuthEmail(session?.email ?? null);
       if (session) {
-        markReturningAccount();
         setDemoModeState(false);
         setIsTourActive(false);
         setSignedOutNotice(null);
+        setSignOutRevokeFailed(false);
+        if (broadcast && nextToken === COOKIE_SESSION_TOKEN && nextId) {
+          broadcastAuthChange("session_changed", tabIdRef.current);
+        }
       }
     },
-    [authToken, resetOnlineSessionState],
+    [authToken, authEmail, authUserId, resetOnlineSessionState],
   );
 
   const startOnboardingTour = useCallback(() => {
@@ -570,6 +646,8 @@ export function V2WorkspaceProvider({
   const performLocalSignOut = useCallback(
     (notice: string) => {
       logoutSyncSeqRef.current += 1;
+      sessionCheckRef.current?.abort();
+      setSessionCheck(null);
       logoutListenersRef.current.forEach((listener) => {
         try {
           listener();
@@ -582,14 +660,57 @@ export function V2WorkspaceProvider({
       setPersisted(EMPTY_PERSISTED);
       setAuthTokenState(null);
       setAuthEmail(null);
+      setAuthUserId(null);
       setDemoModeState(false);
       setIsTourActive(false);
       setHomeKeyword("");
       setActiveEventId(null);
+      setSignOutRevokeFailed(false);
       setSignedOutNotice(notice);
     },
     [resetOnlineSessionState],
   );
+
+  useEffect(() => {
+    if (!sessionCheck) return;
+    const controller = new AbortController();
+    sessionCheckRef.current = controller;
+    const epoch = accountEpochRef.current;
+    async function checkSession(broadcast: boolean) {
+      try {
+        const session = await authClient.getSession(controller.signal);
+        if (controller.signal.aborted || epoch !== accountEpochRef.current) return;
+        if (session) {
+          // A sibling opening the same account must not discard local drafts or echo a login.
+          if (session.userId !== authUserId || session.email !== authEmail) {
+            setAuthSession({ accessToken: COOKIE_SESSION_TOKEN, ...session }, broadcast);
+          }
+        } else if (authToken) {
+          performLocalSignOut("登入狀態已變更，請重新登入。");
+        }
+      } catch (error) {
+        if (!controller.signal.aborted && epoch === accountEpochRef.current) {
+          if (authToken) performLocalSignOut(authError(error).message);
+          else setSignedOutNotice(authError(error).message);
+        }
+      } finally {
+        if (!controller.signal.aborted) setSessionCheck(null);
+      }
+    }
+    void checkSession(sessionCheck.broadcast);
+    return () => controller.abort();
+  }, [authClient, sessionCheck, authUserId, authEmail, authToken, setAuthSession, performLocalSignOut]);
+
+  const apiClient = useMemo(() => {
+    if (!authUserId || isDemoMode) return baseApiClient;
+    const epoch = accountEpochRef.current;
+    return baseApiClient.forUser(authUserId, () => {
+      // A missed cross-tab signal must not leave a stale workspace active.
+      if (epoch !== accountEpochRef.current) return;
+      performLocalSignOut("登入帳號已變更，請重新登入。");
+      setSessionCheck({ broadcast: false });
+    });
+  }, [baseApiClient, authUserId, authEmail, isDemoMode, performLocalSignOut]);
 
   const getLogoutSyncSeq = useCallback(() => logoutSyncSeqRef.current, []);
 
@@ -600,92 +721,69 @@ export function V2WorkspaceProvider({
     };
   }, []);
 
-  const signOut = useCallback(
-    async (options?: {
-      readonly revokeFn?: (token: string) => Promise<boolean>;
-      readonly revokeTimeoutMs?: number;
-    }) => {
-      const tokenToRevoke = authToken;
-      const hasRemoteRevoke = Boolean(tokenToRevoke && options?.revokeFn);
-      // Clear local session & notify sibling tabs immediately so a hung server
-      // can never keep the user signed in.
-      performLocalSignOut(
-        hasRemoteRevoke
-          ? "已清除此裝置的登入狀態，正在同步撤銷遠端工作階段…"
-          : "已清除此裝置的登入狀態。",
-      );
-      const signOutEpoch = accountEpochRef.current;
-      const logoutEventId = `${tabIdRef.current}:${Date.now()}:${Math.random().toString(36).slice(2)}`;
-      seenLogoutEventIdsRef.current.add(logoutEventId);
-      try {
-        if (typeof window !== "undefined" && window.localStorage) {
-          window.localStorage.setItem(AUTH_LOGOUT_SYNC_KEY, logoutEventId);
-        }
-      } catch {
-        // Ignore storage errors.
-      }
-      if (typeof BroadcastChannel !== "undefined") {
-        try {
-          const channel = new BroadcastChannel(AUTH_BROADCAST_CHANNEL);
-          channel.postMessage({
-            type: "logout",
-            senderId: tabIdRef.current,
-            eventId: logoutEventId,
-          });
-          channel.close();
-        } catch {
-          // Ignore BroadcastChannel errors.
-        }
-      }
+  const revokeRemote = useCallback(async (
+    revoke: () => Promise<boolean> = () => authClient.signOut(),
+    timeoutMs = 5_000,
+  ): Promise<boolean> => {
+    const epoch = accountEpochRef.current;
+    let timeoutId: number | undefined;
+    let revoked = false;
+    try {
+      revoked = await Promise.race([
+        revoke(),
+        new Promise<boolean>((resolve) => {
+          timeoutId = window.setTimeout(() => resolve(false), timeoutMs);
+        }),
+      ]);
+    } catch {
+      revoked = false;
+    } finally {
+      if (timeoutId !== undefined) window.clearTimeout(timeoutId);
+    }
+    if (accountEpochRef.current === epoch) {
+      setSignOutRevokeFailed(!revoked);
+      setSignedOutNotice(revoked
+        ? "您已安全登出。"
+        : "伺服器登出失敗，此瀏覽器的登入憑證可能仍有效。在成功登出前，重新整理或重新開啟網頁可能會恢復登入。請重試登出。");
+    }
+    return revoked;
+  }, [authClient]);
 
-      if (tokenToRevoke && options?.revokeFn) {
-        const timeoutMs = options.revokeTimeoutMs ?? 5_000;
-        let timeoutId: number | null = null;
-        let revoked = false;
-        try {
-          revoked = await Promise.race([
-            options.revokeFn(tokenToRevoke).catch(() => false),
-            new Promise<boolean>((resolve) => {
-              timeoutId = window.setTimeout(() => resolve(false), timeoutMs);
-            }),
-          ]);
-        } finally {
-          if (timeoutId !== null) {
-            window.clearTimeout(timeoutId);
-          }
-        }
-        // Only update the logout notice if the user has not signed back in.
-        if (accountEpochRef.current === signOutEpoch) {
-          setSignedOutNotice(
-            revoked
-              ? "您已安全登出。"
-              : "已清除此裝置的登入狀態（遠端撤銷未確認，請留意共用裝置）。",
-          );
-        }
-      }
+  const retryRemoteSignOut = useCallback((revokeFn?: () => Promise<boolean>) => {
+    performLocalSignOut("正在重試遠端登出…");
+    broadcastAuthChange("logout", tabIdRef.current);
+    return revokeRemote(revokeFn);
+  }, [performLocalSignOut, revokeRemote]);
+
+  const signOut = useCallback<V2WorkspaceContextValue["signOut"]>(
+    async (options) => {
+      // The shared cookie may still exist even when this tab has no local session.
+      performLocalSignOut("已清除此裝置的登入狀態，正在同步撤銷遠端工作階段…");
+      broadcastAuthChange("logout", tabIdRef.current);
+      await revokeRemote(options?.revokeFn, options?.revokeTimeoutMs);
     },
-    [authToken, performLocalSignOut],
+    [performLocalSignOut, revokeRemote],
   );
 
   useEffect(() => {
     if (typeof window === "undefined") return;
-    const handleCrossTabLogout = (eventId?: string) => {
-      if (eventId) {
-        if (seenLogoutEventIdsRef.current.has(eventId)) {
-          return;
-        }
-        if (seenLogoutEventIdsRef.current.size > 50) {
-          seenLogoutEventIdsRef.current.clear();
-        }
-        seenLogoutEventIdsRef.current.add(eventId);
+    const handleChange = (type: "session_changed" | "logout", eventId: string) => {
+      const seen = seenAuthEventIdsRef.current;
+      if (!eventId || seen.has(eventId) || eventId.startsWith(`${tabIdRef.current}:`)) return;
+      if (seen.size > 50) seen.clear();
+      seen.add(eventId);
+      if (type === "logout") {
+        performLocalSignOut("您已於另一個分頁登出，本頁已清除登入狀態。");
+      } else if (authToken || (!isDemoMode && !isTourActive)) {
+        sessionCheckRef.current?.abort();
+        setSessionCheck({ broadcast: false });
       }
-      performLocalSignOut("您已於另一個分頁登出，本頁已清除登入狀態。");
     };
 
     const onStorage = (event: StorageEvent) => {
-      if (event.key === AUTH_LOGOUT_SYNC_KEY && event.newValue) {
-        handleCrossTabLogout(event.newValue);
-      }
+      if (!event.newValue) return;
+      if (event.key === AUTH_LOGOUT_SYNC_KEY) handleChange("logout", event.newValue);
+      if (event.key === AUTH_SESSION_SYNC_KEY) handleChange("session_changed", event.newValue);
     };
     window.addEventListener("storage", onStorage);
 
@@ -700,11 +798,10 @@ export function V2WorkspaceProvider({
             readonly eventId?: string;
           }>,
         ) => {
-          if (
-            msg.data?.type === "logout" &&
-            msg.data?.senderId !== tabIdRef.current
-          ) {
-            handleCrossTabLogout(msg.data?.eventId);
+          const { type, senderId, eventId } = msg.data ?? {};
+          if ((type === "logout" || type === "session_changed") &&
+              senderId !== tabIdRef.current && typeof eventId === "string") {
+            handleChange(type, eventId);
           }
         };
       } catch {
@@ -716,7 +813,7 @@ export function V2WorkspaceProvider({
       window.removeEventListener("storage", onStorage);
       channel?.close();
     };
-  }, [performLocalSignOut]);
+  }, [authToken, isDemoMode, isTourActive, performLocalSignOut]);
 
   const commitPersisted = useCallback((next: PersistedV2State): boolean => {
     if (!writePersistedV2(next)) {
@@ -762,9 +859,27 @@ export function V2WorkspaceProvider({
       }
 
       try {
+        // Probe only the policies endpoint for cookie sessions: a 404 on
+        // another resource must not hide a broken full API.
+        const policiesRequest = apiClient.listPolicies(authToken, controller.signal);
+        if (authToken === COOKIE_SESSION_TOKEN) {
+          try {
+            await policiesRequest;
+          } catch (error) {
+            if (!(error instanceof ApiError) || error.status !== 404) throw error;
+            if (controller.signal.aborted) return false;
+            setCoverageMapOnly(true);
+            const mapped = await loadCoverageMap(apiClient, controller.signal);
+            if (controller.signal.aborted || accountEpoch !== accountEpochRef.current ||
+                seq !== refreshSeqRef.current) return false;
+            setServerPolicies(mapped);
+            setSyncStatus("synced");
+            return true;
+          }
+        }
         const [apiPolicies, apiCoverages, apiClauses, apiEvents] =
           await Promise.all([
-            apiClient.listPolicies(authToken, controller.signal),
+            policiesRequest,
             apiClient.listCoverages(authToken, controller.signal),
             apiClient.listClauseVersions(authToken, controller.signal),
             apiClient.listMedicalEvents(authToken, controller.signal),
@@ -827,6 +942,7 @@ export function V2WorkspaceProvider({
           clausesById,
           sectionsByClauseId,
         });
+        setCoverageMapOnly(false);
         setServerPolicies(nextPolicies);
 
         const hasUnsavedWork =
@@ -1373,7 +1489,7 @@ export function V2WorkspaceProvider({
             if (accountEpoch !== accountEpochRef.current) return;
             const serverEventId =
               resolvedEventIdRef.current.get(eventId) ?? eventId;
-            if (err instanceof ApiError && err.status === 409) {
+            if (err instanceof ApiError && err.status === 409 && err.currentVersion !== null) {
               noteErrorsMapRef.current.delete(queueKey);
               noteErrorsMapRef.current.delete(`${queueKey}:memo`);
               noteErrorsMapRef.current.delete(`${queueKey}:reviewed`);
@@ -2517,6 +2633,11 @@ export function V2WorkspaceProvider({
     ],
   );
 
+  const readOnly = coverageMapOnly && isAuthenticatedOnline;
+  const rejectWrite = useCallback(() => {
+    setSyncError("目前只能查看保障地圖，尚未開放新增或修改。這次變更沒有儲存。");
+  }, []);
+
   const value = useMemo<V2WorkspaceContextValue>(
     () => ({
       isDemoMode,
@@ -2527,12 +2648,17 @@ export function V2WorkspaceProvider({
       hasDismissedTour,
       startOnboardingTour,
       exitOnboardingTour,
+      authClient,
+      isAuthChecking,
       authToken,
       authEmail,
+      authUserId,
       setAuthToken,
       setAuthSession,
       signOut,
       signedOutNotice,
+      signOutRevokeFailed,
+      retryRemoteSignOut,
       clearSignedOutNotice: () => setSignedOutNotice(null),
       getLogoutSyncSeq,
       subscribeLogout,
@@ -2548,7 +2674,7 @@ export function V2WorkspaceProvider({
         noteConflict !== null ||
         noteSaveState === "error" ||
         noteSaveState === "saving",
-      retryFailedEventWrites,
+      retryFailedEventWrites: readOnly ? async () => rejectWrite() : retryFailedEventWrites,
       noteSaveState,
       noteConflict,
       clearNoteConflict: () => {
@@ -2568,17 +2694,19 @@ export function V2WorkspaceProvider({
       events,
       storageError,
       clearStorageError: () => setStorageError(null),
-      startEventFromKeyword,
-      updateEventGuided,
-      setEventStage,
-      addClinicalFact,
-      toggleReviewedClause,
-      updateEventMemo,
-      addPersonalPolicy,
-      attachClauseToCoverage,
-      markCoverageClauseReady,
+      startEventFromKeyword: readOnly ? () => { rejectWrite(); return ""; } : startEventFromKeyword,
+      updateEventGuided: readOnly ? rejectWrite : updateEventGuided,
+      setEventStage: readOnly ? rejectWrite : setEventStage,
+      addClinicalFact: readOnly ? rejectWrite : addClinicalFact,
+      toggleReviewedClause: readOnly ? rejectWrite : toggleReviewedClause,
+      updateEventMemo: readOnly ? rejectWrite : updateEventMemo,
+      addPersonalPolicy: readOnly ? async () => { rejectWrite(); return false; } : addPersonalPolicy,
+      attachClauseToCoverage: readOnly ? rejectWrite : attachClauseToCoverage,
+      markCoverageClauseReady: readOnly ? rejectWrite : markCoverageClauseReady,
     }),
     [
+      readOnly,
+      rejectWrite,
       isDemoMode,
       setDemoMode,
       isTourActive,
@@ -2586,12 +2714,17 @@ export function V2WorkspaceProvider({
       hasDismissedTour,
       startOnboardingTour,
       exitOnboardingTour,
+      authClient,
+      isAuthChecking,
       authToken,
       authEmail,
+      authUserId,
       setAuthToken,
       setAuthSession,
       signOut,
       signedOutNotice,
+      signOutRevokeFailed,
+      retryRemoteSignOut,
       getLogoutSyncSeq,
       subscribeLogout,
       isAuthenticatedOnline,
@@ -2625,7 +2758,7 @@ export function V2WorkspaceProvider({
   );
 
   return (
-    <V2WorkspaceContext.Provider value={value}>
+    <V2WorkspaceContext.Provider key={authUserId} value={value}>
       {children}
     </V2WorkspaceContext.Provider>
   );

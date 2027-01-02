@@ -35,7 +35,7 @@ export function RequireAuthOrTour({
 }: {
   readonly children: ReactNode;
 }) {
-  const { authToken, isTourActive, isDemoMode } = useV2Workspace();
+  const { authToken, isTourActive, isDemoMode, isAuthChecking } = useV2Workspace();
   const navigate = useNavigate();
   const pathname = useRouterState({
     select: (state) => state.location.pathname,
@@ -47,7 +47,7 @@ export function RequireAuthOrTour({
   const redirectedFromRef = useRef<string | null>(null);
 
   useEffect(() => {
-    if (isAllowed) {
+    if (isAllowed || isAuthChecking) {
       redirectedFromRef.current = null;
       return;
     }
@@ -64,8 +64,9 @@ export function RequireAuthOrTour({
       search: targetPath !== "/" ? { redirectTo: targetPath } : {},
       replace: true,
     });
-  }, [isAllowed, pathname, searchStr, navigate]);
+  }, [isAllowed, isAuthChecking, pathname, searchStr, navigate]);
 
+  if (isAuthChecking) return <p role="status">正在確認登入狀態…</p>;
   if (!isAllowed) {
     return null;
   }
@@ -76,7 +77,7 @@ export function RequireAuthOrTour({
 const rootRoute = createRootRoute({
   component: function RootLayout() {
     return (
-      <V2WorkspaceProvider initialDemoMode={readInitialDevDemoFlag()}>
+      <V2WorkspaceProvider initialDemoMode={readInitialDevDemoFlag() || undefined}>
         <Outlet />
       </V2WorkspaceProvider>
     );
@@ -88,10 +89,11 @@ const authRoute = createRoute({
   path: "/auth",
   validateSearch: (
     search: Record<string, unknown>,
-  ): { readonly redirectTo?: string } =>
-    typeof search.redirectTo === "string"
-      ? { redirectTo: sanitizeRedirectPath(search.redirectTo) }
-      : {},
+  ): { readonly redirectTo?: string; readonly error?: string } => ({
+    ...(typeof search.redirectTo === "string"
+      ? { redirectTo: sanitizeRedirectPath(search.redirectTo) } : {}),
+    ...(typeof search.error === "string" ? { error: search.error } : {}),
+  }),
   component: AuthPage,
 });
 

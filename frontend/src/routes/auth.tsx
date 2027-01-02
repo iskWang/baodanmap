@@ -5,42 +5,27 @@ import {
   useLayoutEffect,
   useRef,
   useState,
-  type FormEvent,
 } from "react";
 import {
   BrandMarkIcon,
-  CheckIcon,
   CompassIcon,
-  EyeIcon,
-  EyeOffIcon,
   ShieldCheckIcon,
 } from "../components/Icons";
-import {
-  AuthClientError,
-  createAuthClient,
-  type AuthClient,
-} from "../lib/authClient";
-import {
-  animateBannerDismiss,
-  animateBannerEnter,
-  animateErrorShake,
-  animateFocusBounce,
-  animatePressPop,
-} from "../lib/microMotion";
+import { COOKIE_SESSION_TOKEN } from "../lib/apiClient";
+import { authError, AuthClientError } from "../lib/authClient";
+import { animatePressPop } from "../lib/microMotion";
 import { prefersReducedMotion } from "../lib/motion";
-import {
-  readHasReturningAccount,
-  useV2Workspace,
-} from "../state/v2WorkspaceState";
+import { useV2Workspace } from "../state/v2WorkspaceState";
 
 export function sanitizeRedirectPath(raw: unknown): string {
   if (typeof raw !== "string") return "/";
   const trimmed = raw.trim();
-  if (
-    !trimmed.startsWith("/") ||
-    trimmed.startsWith("//") ||
-    trimmed.startsWith("/auth")
-  ) {
+  if (!trimmed.startsWith("/") || /[\\\u0000-\u001f\u007f]/.test(trimmed)) return "/";
+  const path = trimmed.split(/[?#]/, 1)[0] ?? "";
+  try {
+    const decoded = decodeURIComponent(path);
+    if (/^\/\/|^\/auth|[\\\u0000-\u001f\u007f]|(?:^|\/)\.{1,2}(?:\/|$)/i.test(decoded)) return "/";
+  } catch {
     return "/";
   }
   return trimmed;
@@ -220,81 +205,23 @@ function SlideDeskArtwork({ step }: { readonly step: 1 | 2 | 3 }) {
   );
 }
 
-type AuthTab = "signin" | "signup";
-type AuthView = AuthTab | "recover";
-
-const AUTH_SLOW_HINT_MS = 8_000;
-const AUTH_TIMEOUT_MS = 20_000;
-const RECOVER_COOLDOWN_SEC = 60;
 const SLIDE_AUTO_ADVANCE_MS = 3_000;
-const ERROR_AUTO_DISMISS_MS = 4_500;
 
-export interface AuthPageProps {
-  readonly authClient?: AuthClient;
-  readonly redirectToOverride?: string;
-}
-
-export function AuthPage({
-  authClient: injectedAuthClient,
-  redirectToOverride,
-}: AuthPageProps = {}) {
+function useSignIn() {
   const navigate = useNavigate();
-  const search = useSearch({ strict: false }) as {
-    readonly redirectTo?: unknown;
-  };
-  const redirectTarget = sanitizeRedirectPath(
-    redirectToOverride ?? search?.redirectTo,
-  );
-
+  const search = useSearch({ strict: false });
+  const redirectTarget = sanitizeRedirectPath(search.redirectTo);
   const {
-    authToken,
-    isTourActive,
-    setAuthSession,
-    startOnboardingTour,
-    signedOutNotice,
-    clearSignedOutNotice,
-    getLogoutSyncSeq,
-    subscribeLogout,
+    authClient, authToken, isAuthChecking, isTourActive, setAuthSession,
+    clearSignedOutNotice, subscribeLogout,
   } = useV2Workspace();
-
-  const [view, setView] = useState<AuthView>(() =>
-    readHasReturningAccount() ? "signin" : "signup",
+  const [busy, setBusy] = useState<"google" | "passkey" | null>(null);
+  const [submitError, setSubmitError] = useState<string | null>(() =>
+    typeof search.error === "string"
+      ? authError({ code: search.error }).message
+      : null,
   );
-  const [slideIndex, setSlideIndex] = useState<number>(0);
-  const [userPaused, setUserPaused] = useState<boolean>(() =>
-    prefersReducedMotion(),
-  );
-  const [controlHovered, setControlHovered] = useState<boolean>(false);
-  const isSlideAutoPaused = userPaused || controlHovered;
-  const [email, setEmail] = useState<string>("");
-  const [password, setPassword] = useState<string>("");
-  const [showPassword, setShowPassword] = useState<boolean>(false);
-  const [passwordTouched, setPasswordTouched] = useState<boolean>(false);
-  const [busy, setBusy] = useState<boolean>(false);
-  const [slowHint, setSlowHint] = useState<boolean>(false);
-  const [submitError, setSubmitError] = useState<string | null>(null);
-  const [emailExistsPrompt, setEmailExistsPrompt] = useState<boolean>(false);
-  const [recoverResult, setRecoverResult] = useState<{
-    readonly kind: "sent" | "smtp_unconfigured";
-    readonly message: string;
-  } | null>(null);
-  const [recoverCooldown, setRecoverCooldown] = useState<number>(0);
-  const [failedImages, setFailedImages] = useState<
-    Readonly<Record<string, boolean>>
-  >({});
-
-  const emailInputRef = useRef<HTMLInputElement | null>(null);
-  const passwordInputRef = useRef<HTMLInputElement | null>(null);
-  const shellRef = useRef<HTMLDivElement | null>(null);
-  const slideLayerRefs = useRef<Array<HTMLDivElement | null>>([]);
-  const slideCopyRef = useRef<HTMLDivElement | null>(null);
-  const formPanelRef = useRef<HTMLDivElement | null>(null);
-  const errorBannerRef = useRef<HTMLDivElement | null>(null);
-  const activeDashFillRef = useRef<HTMLSpanElement | null>(null);
-  const hasMountedSlideRef = useRef<boolean>(false);
-  const hasMountedViewRef = useRef<boolean>(false);
-  const abortRef = useRef<AbortController | null>(null);
-  const submitSeqRef = useRef<number>(0);
+  const pending = useRef<AbortController | null>(null);
 
   useEffect(() => {
     if (authToken && !isTourActive) {
@@ -302,21 +229,75 @@ export function AuthPage({
     }
   }, [authToken, isTourActive, navigate, redirectTarget]);
 
-  // Synchronously cancel any in-flight auth request on cross-tab/local logout
-  // and clean up GSAP/AbortController on unmount (external subscription, not state mirroring).
   useEffect(() => {
-    const layers = slideLayerRefs.current;
-    const unsubscribeLogout = subscribeLogout(() => {
-      submitSeqRef.current += 1;
-      abortRef.current?.abort();
-      abortRef.current = null;
-      setBusy(false);
-      setSlowHint(false);
+    const unsubscribe = subscribeLogout(() => {
+      pending.current?.abort();
+      pending.current = null;
+      setBusy(null);
+      setSubmitError(null);
     });
     return () => {
-      unsubscribeLogout();
-      submitSeqRef.current += 1;
-      abortRef.current?.abort();
+      unsubscribe();
+      pending.current?.abort();
+    };
+  }, [subscribeLogout]);
+
+  async function signIn(method: "google" | "passkey") {
+    if (pending.current || isAuthChecking) return;
+    const controller = new AbortController();
+    pending.current = controller;
+    setBusy(method);
+    clearSignedOutNotice();
+    setSubmitError(null);
+    try {
+      if (method === "google") {
+        await authClient.signInWithGoogle(redirectTarget, controller.signal);
+      } else {
+        if (!authClient.isPasskeySupported()) throw new AuthClientError("passkey_unsupported");
+        const session = await authClient.signInWithPasskey(controller.signal);
+        if (!controller.signal.aborted) {
+          setAuthSession({ accessToken: COOKIE_SESSION_TOKEN, ...session });
+        }
+      }
+    } catch (error) {
+      if (!controller.signal.aborted) setSubmitError(authError(error).message);
+    } finally {
+      if (pending.current === controller) {
+        pending.current = null;
+        setBusy(null);
+      }
+    }
+  }
+
+  return { busy, submitError, signIn, disabled: isAuthChecking || busy !== null };
+}
+
+export function AuthPage() {
+  const navigate = useNavigate();
+  const {
+    startOnboardingTour, signedOutNotice, clearSignedOutNotice, isAuthChecking,
+    signOutRevokeFailed, retryRemoteSignOut,
+  } = useV2Workspace();
+  const { busy, submitError, signIn, disabled } = useSignIn();
+  const [slideIndex, setSlideIndex] = useState<number>(0);
+  const [userPaused, setUserPaused] = useState<boolean>(() =>
+    prefersReducedMotion(),
+  );
+  const [controlHovered, setControlHovered] = useState<boolean>(false);
+  const isSlideAutoPaused = userPaused || controlHovered;
+  const [failedImages, setFailedImages] = useState<
+    Readonly<Record<string, boolean>>
+  >({});
+
+  const shellRef = useRef<HTMLDivElement | null>(null);
+  const slideLayerRefs = useRef<Array<HTMLDivElement | null>>([]);
+  const slideCopyRef = useRef<HTMLDivElement | null>(null);
+  const activeDashFillRef = useRef<HTMLSpanElement | null>(null);
+  const hasMountedSlideRef = useRef<boolean>(false);
+
+  useEffect(() => {
+    const layers = slideLayerRefs.current;
+    return () => {
       layers.forEach((layer) => {
         if (!layer) return;
         gsap.killTweensOf(layer);
@@ -326,31 +307,7 @@ export function AuthPage({
         if (media) gsap.killTweensOf(media);
       });
     };
-  }, [subscribeLogout]);
-
-  useEffect(() => {
-    if (recoverCooldown <= 0) return;
-    const timer = window.setInterval(() => {
-      setRecoverCooldown((prev) => (prev <= 1 ? 0 : prev - 1));
-    }, 1000);
-    return () => window.clearInterval(timer);
-  }, [recoverCooldown]);
-
-  // Auto-dismiss transient error banner with GSAP spring retract after 4.5s
-  useEffect(() => {
-    if (!submitError) return;
-    animateBannerEnter(errorBannerRef.current);
-    let cancelDismiss: (() => void) | null = null;
-    const timer = window.setTimeout(() => {
-      cancelDismiss = animateBannerDismiss(errorBannerRef.current, () => {
-        setSubmitError(null);
-      });
-    }, ERROR_AUTO_DISMISS_MS);
-    return () => {
-      window.clearTimeout(timer);
-      cancelDismiss?.();
-    };
-  }, [submitError]);
+  }, []);
 
   // Auto-advance preview slides every 3 seconds (respects reduced motion initial state & user pause)
   useEffect(() => {
@@ -361,16 +318,13 @@ export function AuthPage({
     return () => window.clearTimeout(timer);
   }, [slideIndex, isSlideAutoPaused]);
 
-  // Initial entrance choreography for split editorial stage & docked form sheet
+  // Only animate the preview. Keep the sign-in controls and alerts visible immediately.
   useLayoutEffect(() => {
     const root = shellRef.current;
     if (!root) return;
     const reduced = prefersReducedMotion();
     const ctx = gsap.context(() => {
       const brandRow = root.querySelector<HTMLElement>(".v2-auth-brand-row");
-      const sheetChildren = root.querySelectorAll<HTMLElement>(
-        ".v2-auth-sheet-inner > *",
-      );
       const promiseStrip = root.querySelector<HTMLElement>(
         ".v2-auth-promise-strip",
       );
@@ -383,22 +337,6 @@ export function AuthPage({
             opacity: 1,
             y: 0,
             duration: reduced ? 0.16 : 0.45,
-            ease: "power3.out",
-            clearProps: "transform,opacity",
-          },
-        );
-      }
-
-      if (sheetChildren.length > 0) {
-        gsap.fromTo(
-          sheetChildren,
-          { opacity: 0, y: reduced ? 0 : 16, scale: reduced ? 1 : 0.985 },
-          {
-            opacity: 1,
-            y: 0,
-            scale: 1,
-            duration: reduced ? 0.18 : 0.48,
-            stagger: reduced ? 0.02 : 0.06,
             ease: "power3.out",
             clearProps: "transform,opacity",
           },
@@ -529,260 +467,7 @@ export function AuthPage({
     };
   }, [slideIndex, isSlideAutoPaused]);
 
-  // Spring scale + stagger form panel transition when switching between signin / signup / recover
-  useLayoutEffect(() => {
-    if (!hasMountedViewRef.current) {
-      hasMountedViewRef.current = true;
-      return;
-    }
-    const panelEl = formPanelRef.current;
-    if (!panelEl) return;
-    const reduced = prefersReducedMotion();
-    const ctx = gsap.context(() => {
-      gsap.fromTo(
-        panelEl,
-        {
-          opacity: reduced ? 0 : 0.15,
-          scale: reduced ? 1 : 0.92,
-          y: reduced ? 0 : 14,
-          transformOrigin: "50% 10%",
-        },
-        {
-          opacity: 1,
-          scale: 1,
-          y: 0,
-          duration: reduced ? 0.18 : 0.52,
-          ease: reduced ? "power2.out" : "back.out(1.75)",
-          clearProps: "transform,opacity",
-          overwrite: "auto",
-        },
-      );
-
-      if (!reduced) {
-        const blocks = panelEl.querySelectorAll<HTMLElement>(
-          ".v2-auth-card-head, .v2-auth-field, .v2-auth-privacy-note, .v2-auth-submit-btn, .v2-auth-secondary-row, .v2-auth-demo-box",
-        );
-        if (blocks.length > 0) {
-          gsap.fromTo(
-            blocks,
-            { opacity: 0, y: 12, scale: 0.96 },
-            {
-              opacity: 1,
-              y: 0,
-              scale: 1,
-              duration: 0.46,
-              stagger: 0.045,
-              ease: "back.out(1.4)",
-              clearProps: "transform,opacity",
-              overwrite: "auto",
-            },
-          );
-        }
-      }
-    }, formPanelRef);
-    return () => ctx.revert();
-  }, [view]);
-
   const activeSlide = PREVIEW_SLIDES[slideIndex] ?? PREVIEW_SLIDES[0]!;
-  const isPasswordLongEnough = password.length >= 8;
-  const showSignupPasswordError =
-    view === "signup" && passwordTouched && !isPasswordLongEnough;
-
-  const switchTab = (nextTab: AuthTab, focusTarget?: "email" | "password") => {
-    submitSeqRef.current += 1;
-    abortRef.current?.abort();
-    abortRef.current = null;
-    setView(nextTab);
-    setPassword("");
-    setPasswordTouched(false);
-    setShowPassword(false);
-    setSubmitError(null);
-    setEmailExistsPrompt(false);
-    setRecoverResult(null);
-    setSlowHint(false);
-    setBusy(false);
-
-    queueMicrotask(() => {
-      if (
-        focusTarget === "password" ||
-        (focusTarget === undefined && email.trim())
-      ) {
-        passwordInputRef.current?.focus();
-      } else {
-        emailInputRef.current?.focus();
-      }
-    });
-  };
-
-  const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    if (busy) return;
-
-    const trimmedEmail = email.trim();
-    if (!trimmedEmail) {
-      setSubmitError("請輸入電子郵件。");
-      emailInputRef.current?.focus();
-      animateErrorShake(emailInputRef.current);
-      return;
-    }
-
-    if (view === "signup" && password.length < 8) {
-      setPasswordTouched(true);
-      setSubmitError(null);
-      passwordInputRef.current?.focus();
-      animateErrorShake(passwordInputRef.current);
-      return;
-    }
-
-    if (view === "signin" && !password) {
-      setSubmitError("請輸入密碼。");
-      passwordInputRef.current?.focus();
-      animateErrorShake(passwordInputRef.current);
-      return;
-    }
-
-    const reqSeq = ++submitSeqRef.current;
-    const startLogoutSeq = getLogoutSyncSeq();
-    const submittedView = view;
-    setBusy(true);
-    setSlowHint(false);
-    setSubmitError(null);
-    setEmailExistsPrompt(false);
-    clearSignedOutNotice();
-
-    const controller = new AbortController();
-    abortRef.current = controller;
-    const slowTimer = window.setTimeout(() => {
-      if (
-        submitSeqRef.current === reqSeq &&
-        getLogoutSyncSeq() === startLogoutSeq
-      ) {
-        setSlowHint(true);
-      }
-    }, AUTH_SLOW_HINT_MS);
-    const timeoutTimer = window.setTimeout(
-      () => controller.abort(),
-      AUTH_TIMEOUT_MS,
-    );
-
-    try {
-      const client = injectedAuthClient ?? createAuthClient();
-      const result =
-        submittedView === "signin"
-          ? await client.signInWithPassword(
-              trimmedEmail,
-              password,
-              controller.signal,
-            )
-          : await client.signUpWithPassword(
-              trimmedEmail,
-              password,
-              controller.signal,
-            );
-      if (
-        submitSeqRef.current !== reqSeq ||
-        getLogoutSyncSeq() !== startLogoutSeq
-      ) {
-        return;
-      }
-      setAuthSession(result);
-      setPassword("");
-      void navigate({ to: redirectTarget, replace: true });
-    } catch (err) {
-      if (
-        submitSeqRef.current !== reqSeq ||
-        getLogoutSyncSeq() !== startLogoutSeq
-      ) {
-        return;
-      }
-      if (err instanceof AuthClientError) {
-        if (err.code === "email_exists" && submittedView === "signup") {
-          setEmailExistsPrompt(true);
-          setSubmitError(null);
-        } else {
-          setSubmitError(err.message);
-        }
-        if (err.code === "invalid_credentials") {
-          setPassword("");
-          passwordInputRef.current?.focus();
-          animateErrorShake(passwordInputRef.current);
-        } else {
-          animateErrorShake(formPanelRef.current);
-        }
-      } else {
-        setSubmitError(
-          err instanceof Error && err.message
-            ? err.message
-            : "驗證請求失敗，請稍後再試。",
-        );
-      }
-    } finally {
-      window.clearTimeout(slowTimer);
-      window.clearTimeout(timeoutTimer);
-      if (submitSeqRef.current === reqSeq) {
-        abortRef.current = null;
-        setBusy(false);
-        setSlowHint(false);
-      }
-    }
-  };
-
-  const handleRecoverSubmit = async (e: FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    if (busy || recoverCooldown > 0) return;
-
-    const trimmedEmail = email.trim();
-    if (!trimmedEmail) {
-      setSubmitError("請輸入要重設密碼的電子郵件。");
-      emailInputRef.current?.focus();
-      animateErrorShake(emailInputRef.current);
-      return;
-    }
-
-    const reqSeq = ++submitSeqRef.current;
-    setBusy(true);
-    setSlowHint(false);
-    setSubmitError(null);
-    setRecoverResult(null);
-
-    const controller = new AbortController();
-    abortRef.current = controller;
-    const slowTimer = window.setTimeout(() => {
-      if (submitSeqRef.current === reqSeq) {
-        setSlowHint(true);
-      }
-    }, AUTH_SLOW_HINT_MS);
-    const timeoutTimer = window.setTimeout(
-      () => controller.abort(),
-      AUTH_TIMEOUT_MS,
-    );
-
-    try {
-      const client = injectedAuthClient ?? createAuthClient();
-      const res = await client.requestPasswordReset(
-        trimmedEmail,
-        controller.signal,
-      );
-      if (submitSeqRef.current !== reqSeq) return;
-      setRecoverResult(res);
-      setRecoverCooldown(RECOVER_COOLDOWN_SEC);
-    } catch (err) {
-      if (submitSeqRef.current !== reqSeq) return;
-      setSubmitError(
-        err instanceof Error && err.message
-          ? err.message
-          : "重設密碼請求失敗，請稍後再試。",
-      );
-    } finally {
-      window.clearTimeout(slowTimer);
-      window.clearTimeout(timeoutTimer);
-      if (submitSeqRef.current === reqSeq) {
-        abortRef.current = null;
-        setBusy(false);
-        setSlowHint(false);
-      }
-    }
-  };
 
   const handleLaunchDemoTour = () => {
     clearSignedOutNotice();
@@ -935,6 +620,11 @@ export function AuthPage({
             {signedOutNotice && (
               <div role="status" className="v2-auth-status-banner">
                 <span>{signedOutNotice}</span>
+                {signOutRevokeFailed && (
+                  <button type="button" className="v2-text-btn" onClick={() => void retryRemoteSignOut()}>
+                    重試遠端登出
+                  </button>
+                )}
                 <button
                   type="button"
                   className="v2-text-btn"
@@ -945,340 +635,35 @@ export function AuthPage({
               </div>
             )}
 
-            {view === "recover" ? (
-              <div ref={formPanelRef} className="v2-auth-form-panel">
-                <form
-                  aria-label="重設密碼表單"
-                className="v2-auth-form"
-                onSubmit={(e) => void handleRecoverSubmit(e)}
-                noValidate
-              >
-                <div className="v2-auth-card-head">
-                  <h2 className="v2-auth-card-title">重設登入密碼</h2>
-                  <p className="v2-auth-card-desc">
-                    輸入您的註冊電子郵件，我們會向認證服務請求寄發密碼重設連結。
-                  </p>
-                </div>
-
-                {submitError && (
-                  <div
-                    ref={errorBannerRef}
-                    role="alert"
-                    className="v2-auth-error-box"
-                  >
-                    {submitError}
-                  </div>
-                )}
-
-                {recoverResult && (
-                  <div
-                    role="status"
-                    className={
-                      recoverResult.kind === "smtp_unconfigured"
-                        ? "v2-auth-warn-box"
-                        : "v2-auth-status-banner"
-                    }
-                  >
-                    {recoverResult.message}
-                  </div>
-                )}
-
-                <div className="v2-auth-field">
-                  <label
-                    htmlFor="v2-auth-recover-email"
-                    className="v2-auth-label"
-                  >
-                    電子郵件
-                  </label>
-                  <input
-                    id="v2-auth-recover-email"
-                    ref={emailInputRef}
-                    type="email"
-                    name="email"
-                    autoComplete="email"
-                    className="v2-auth-input"
-                    placeholder="name@example.com"
-                    value={email}
-                    readOnly={busy}
-                    onFocus={(e) => animateFocusBounce(e.currentTarget)}
-                    onChange={(e) => {
-                      setEmail(e.target.value);
-                      setSubmitError(null);
-                    }}
-                    required
-                  />
-                </div>
-
-                <button
-                  type="submit"
-                  className="v2-primary-btn v2-auth-submit-btn"
-                  disabled={busy || recoverCooldown > 0}
-                >
-                  {busy
-                    ? "寄送請求中…"
-                    : recoverCooldown > 0
-                      ? `${recoverCooldown} 秒後可重新寄送`
-                      : "寄送重設連結"}
-                </button>
-
-                {slowHint && (
-                  <p className="v2-auth-slow-hint">
-                    連線較慢，正在等待認證服務回應…
-                  </p>
-                )}
-
-                <button
-                  type="button"
-                  className="v2-auth-link-btn"
-                  onClick={() => switchTab("signin", "email")}
-                >
-                  返回登入
-                </button>
-              </form>
+            <div className="v2-auth-form-panel">
+              <div className="v2-auth-card-head">
+                <h2 className="v2-auth-card-title">登入個人空間</h2>
+                <p className="v2-auth-card-desc">
+                  首次使用請選擇受邀的 Google 帳號。登入後，您可以在帳號選單設定 Passkey。
+                </p>
               </div>
-            ) : (
-              <>
-                <div
-                  className="v2-auth-tabs"
-                  role="tablist"
-                  aria-label="帳號模式"
-                  data-active={view}
-                >
-                  <span
-                    className="v2-auth-tab-indicator"
-                    aria-hidden="true"
-                  />
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={view === "signin"}
-                    className={`v2-auth-tab ${view === "signin" ? "is-active" : ""}`}
-                    onClick={() => switchTab("signin")}
-                  >
-                    登入
-                  </button>
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={view === "signup"}
-                    className={`v2-auth-tab ${view === "signup" ? "is-active" : ""}`}
-                    onClick={() => switchTab("signup")}
-                  >
-                    註冊
-                  </button>
-                </div>
-
-                <div ref={formPanelRef} className="v2-auth-form-panel">
-                <form
-                  aria-label={view === "signin" ? "帳號登入表單" : "建立帳號表單"}
-                  className="v2-auth-form"
-                  onSubmit={(e) => void handleSubmit(e)}
-                  noValidate
-                >
-                  <div className="v2-auth-card-head">
-                    <h2 className="v2-auth-card-title">
-                      {view === "signin"
-                        ? "登入您的個人私有空間"
-                        : "建立個人私有空間"}
-                    </h2>
-                    <p className="v2-auth-card-desc">
-                      {view === "signin"
-                        ? "登入後即可同步您的保單契約、條款索引與就醫對照備忘。"
-                        : "註冊後可先看 1 分鐘操作範例，或直接建立第一張保單。"}
-                    </p>
-                  </div>
-
-                  {submitError && (
-                    <div
-                      ref={errorBannerRef}
-                      role="alert"
-                      className="v2-auth-error-box"
-                    >
-                      {submitError}
-                    </div>
-                  )}
-
-                  <div className="v2-auth-field">
-                    <label htmlFor="v2-auth-email" className="v2-auth-label">
-                      電子郵件
-                    </label>
-                    <input
-                      id="v2-auth-email"
-                      ref={emailInputRef}
-                      type="email"
-                      name="email"
-                      autoComplete="email"
-                      className={`v2-auth-input ${emailExistsPrompt ? "is-error" : ""}`}
-                      placeholder="name@example.com"
-                      value={email}
-                      readOnly={busy}
-                      onFocus={(e) => animateFocusBounce(e.currentTarget)}
-                      onChange={(e) => {
-                        setEmail(e.target.value);
-                        setSubmitError(null);
-                        setEmailExistsPrompt(false);
-                      }}
-                      required
-                    />
-                    {emailExistsPrompt && (
-                      <div role="alert" className="v2-auth-inline-notice">
-                        <span>此電子郵件已註冊過帳號，是否改為直接登入？</span>
-                        <button
-                          type="button"
-                          className="v2-auth-inline-action"
-                          onClick={() => switchTab("signin", "password")}
-                        >
-                          帶入此信箱前往登入
-                        </button>
-                      </div>
-                    )}
-                  </div>
-
-                  <div className="v2-auth-field">
-                    <label htmlFor="v2-auth-password" className="v2-auth-label">
-                      {view === "signin" ? "密碼" : "設定密碼"}
-                    </label>
-                    <div className="v2-auth-pwd-wrap">
-                      <input
-                        id="v2-auth-password"
-                        ref={passwordInputRef}
-                        type={showPassword ? "text" : "password"}
-                        name="password"
-                        autoComplete={
-                          view === "signin"
-                            ? "current-password"
-                            : "new-password"
-                        }
-                        className={`v2-auth-input ${showSignupPasswordError ? "is-error" : ""}`}
-                        placeholder={
-                          view === "signin" ? "請輸入密碼" : "至少 8 個字元"
-                        }
-                        value={password}
-                        readOnly={busy}
-                        onFocus={(e) => animateFocusBounce(e.currentTarget)}
-                        onBlur={() => {
-                          if (view === "signup" && password.length > 0) {
-                            setPasswordTouched(true);
-                          }
-                        }}
-                        onChange={(e) => {
-                          setPassword(e.target.value);
-                          setSubmitError(null);
-                        }}
-                        required
-                      />
-                      <button
-                        type="button"
-                        className="v2-auth-pwd-toggle"
-                        aria-label={showPassword ? "隱藏密碼" : "顯示密碼"}
-                        aria-pressed={showPassword}
-                        onClick={(e) => {
-                          animatePressPop(e.currentTarget);
-                          setShowPassword((prev) => !prev);
-                        }}
-                      >
-                        {showPassword ? (
-                          <EyeOffIcon size={17} />
-                        ) : (
-                          <EyeIcon size={17} />
-                        )}
-                        <span>{showPassword ? "隱藏" : "顯示"}</span>
-                      </button>
-                    </div>
-                    {view === "signup" && (
-                      <div
-                        className={`v2-auth-pwd-rule ${
-                          showSignupPasswordError
-                            ? "is-error"
-                            : isPasswordLongEnough
-                              ? "is-ok"
-                              : ""
-                        }`}
-                        role={showSignupPasswordError ? "alert" : undefined}
-                      >
-                        {isPasswordLongEnough && <CheckIcon size={14} />}
-                        <span>
-                          {showSignupPasswordError
-                            ? "密碼至少需 8 個字元。"
-                            : isPasswordLongEnough
-                              ? "已達 8 個字元最低長度要求。"
-                              : "至少 8 個字元，建議混合英文與數字。"}
-                        </span>
-                      </div>
-                    )}
-                  </div>
-
-                  {view === "signup" && (
-                    <p className="v2-auth-privacy-note">
-                      建立帳號後，您的保單與就醫紀錄僅存於個人私有空間，不與他人共用。
-                    </p>
-                  )}
-
-                  <button
-                    type="submit"
-                    className="v2-primary-btn v2-auth-submit-btn"
-                    disabled={busy}
-                  >
-                    {busy
-                      ? view === "signin"
-                        ? "登入中…"
-                        : "建立帳號中…"
-                      : view === "signin"
-                        ? "登入"
-                        : "建立帳號並開始"}
-                  </button>
-
-                  {slowHint && (
-                    <p className="v2-auth-slow-hint">
-                      連線較慢，正在等待認證服務回應…
-                    </p>
-                  )}
-
-                  {view === "signin" && (
-                    <div className="v2-auth-secondary-row">
-                      <button
-                        type="button"
-                        className="v2-auth-link-btn"
-                        onClick={() => {
-                          submitSeqRef.current += 1;
-                          abortRef.current?.abort();
-                          abortRef.current = null;
-                          setBusy(false);
-                          setSlowHint(false);
-                          setView("recover");
-                          setSubmitError(null);
-                          setRecoverResult(null);
-                        }}
-                      >
-                        忘記密碼？
-                      </button>
-                    </div>
-                  )}
-                </form>
-
-                {view === "signup" && (
-                  <div className="v2-auth-demo-box">
-                    <div className="v2-auth-demo-copy">
-                      <strong className="v2-auth-demo-title">
-                        想先看看怎麼用再註冊？
-                      </strong>
-                      <p className="v2-auth-demo-desc">
-                        免建立帳號、不留任何資料，以大樹人壽／球球人壽／高山人壽範例保單完整體驗對照流程。
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      className="v2-auth-demo-btn"
-                      onClick={handleLaunchDemoTour}
-                    >
-                      <CompassIcon size={16} />
-                      <span>先看操作範例（1 分鐘導覽）</span>
-                    </button>
-                  </div>
-                )}
-                </div>
-              </>
-            )}
+              {submitError && <div role="alert" className="v2-auth-error-box">{submitError}</div>}
+              {isAuthChecking && <p role="status">正在確認登入狀態…</p>}
+              <div className="auth-actions">
+                <button type="button" className="v2-btn v2-btn--primary"
+                  disabled={disabled} onClick={() => void signIn("google")}>
+                  {busy === "google" ? "正在前往 Google…" : "使用 Google 繼續"}
+                </button>
+                <button type="button" className="v2-btn v2-btn--secondary"
+                  disabled={disabled} onClick={() => void signIn("passkey")}>
+                  <ShieldCheckIcon size={18} />
+                  {busy === "passkey" ? "正在驗證 Passkey…" : "使用 Passkey 登入"}
+                </button>
+              </div>
+              <div className="v2-auth-demo-box">
+                <p className="v2-auth-demo-desc">不必登入，先用範例保單試試如何查找和對照條文。</p>
+                <button type="button" className="v2-auth-demo-btn"
+                  disabled={disabled} onClick={handleLaunchDemoTour}>
+                  <CompassIcon size={16} />
+                  <span>先看操作範例（1 分鐘導覽）</span>
+                </button>
+              </div>
+            </div>
           </div>
         </main>
       </div>

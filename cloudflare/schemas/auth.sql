@@ -50,3 +50,20 @@ CREATE TABLE IF NOT EXISTS "allowed_emails" (
   "note" TEXT NOT NULL DEFAULT '',
   "createdAt" TEXT NOT NULL DEFAULT (datetime('now'))
 );
+
+CREATE TABLE IF NOT EXISTS "passkey" (
+  "id" TEXT PRIMARY KEY NOT NULL,
+  "name" TEXT,
+  "publicKey" TEXT NOT NULL,
+  "userId" TEXT NOT NULL REFERENCES "user"("id") ON DELETE CASCADE,
+  "credentialID" TEXT NOT NULL UNIQUE,
+  "counter" INTEGER NOT NULL,
+  "deviceType" TEXT NOT NULL,
+  "backedUp" INTEGER NOT NULL,
+  "transports" TEXT,
+  "createdAt" TEXT,
+  "aaguid" TEXT
+);
+
+CREATE INDEX IF NOT EXISTS "passkey_userId" ON "passkey" ("userId");
+CREATE INDEX IF NOT EXISTS "passkey_credentialID" ON "passkey" ("credentialID");
