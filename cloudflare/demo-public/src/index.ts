@@ -11,6 +11,10 @@ const FIXED_DEMO_CLAUSE_IDS: Record<string, true> = {
 const FIXED_DEMO_ID_LIST = Object.keys(FIXED_DEMO_CLAUSE_IDS);
 
 export default class DemoPublicService extends WorkerEntrypoint<Env> {
+  async fetch(): Promise<Response> {
+    return Response.json({ error: "internal rpc only" }, { status: 404 });
+  }
+
   async handleDemoRequest(method: string, pathname: string): Promise<string> {
     if (method !== "GET") {
       return JSON.stringify({ status: 405, body: { error: "demo mode is read-only" } });
