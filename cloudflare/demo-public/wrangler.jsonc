@@ -20,7 +20,7 @@
         {
           "binding": "DEMO_DB",
           "database_name": "baodanmap-demo-staging",
-          "database_id": "REPLACE_WITH_STAGING_DEMO_DB_ID"
+          "database_id": "89dc4a6b-9637-423e-ba6b-5e7a18a76001"
         }
       ]
     },
@@ -31,7 +31,7 @@
         {
           "binding": "DEMO_DB",
           "database_name": "baodanmap-demo-production",
-          "database_id": "REPLACE_WITH_PRODUCTION_DEMO_DB_ID"
+          "database_id": "e1825404-a906-4a71-bff8-7ede11aed993"
         }
       ]
     }

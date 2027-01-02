@@ -43,7 +43,7 @@
         {
           "binding": "AUTH_DB",
           "database_name": "baodanmap-auth-staging",
-          "database_id": "REPLACE_WITH_STAGING_AUTH_DB_ID"
+          "database_id": "594b6cb0-a3f4-4ebf-b719-4d5e0badfeb1"
         }
       ],
       "services": [
@@ -73,7 +73,7 @@
         {
           "binding": "AUTH_DB",
           "database_name": "baodanmap-auth-production",
-          "database_id": "REPLACE_WITH_PRODUCTION_AUTH_DB_ID"
+          "database_id": "e5500452-27d3-4e47-a441-3ffa8873188d"
         }
       ],
       "services": [
