@@ -1,5 +1,7 @@
 # 0003 獨立 GoTrue 容器搭配自有 PostgreSQL 維持資料庫主權與角色分離
 
+> **Proposed to be superseded by [`ADR-0006`](0006-cloudflare-native-architecture.md)**：在 ADR-0006 通過安全與遠端驗收並正式切換前，本文件所有安全與隔離規則持續有效；正式切換後，將由 Cloudflare 原生架構（Better Auth＋獨立 Auth D1、每戶原生 DO SQLite、公開與 Demo 分離 D1 與雙 R2 桶）取代。
+
 我們需要成熟、高星數且經過資安驗證的多使用者認證機制，但不願自幹密碼雜湊、Session 與 OAuth 流程，也不願將資料庫鎖定在特定雲端託管平台。我們決定在 Docker Compose 中部署獨立的 `supabase/auth`（GoTrue）容器，連線至我們自行管理與完全擁有的 PostgreSQL（含 `pgvector`）。
 
 資料庫採嚴格 Schema 與最小權限角色分離：

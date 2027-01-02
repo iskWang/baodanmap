@@ -1,5 +1,7 @@
 # 0004 公開條款與私人醫療資料分流：免費額度 VLM 防護與去識別化匯入
 
+> **Proposed to be partially superseded by [`ADR-0006`](0006-cloudflare-native-architecture.md)**：在 ADR-0006 通過驗收並正式切換前，本文件規則持續有效；正式切換後將解除「必須本機 self-host／本機 PyMuPDF」限制，同時**保留並強化**零原圖／遮罩圖留存、匯入過濾與台灣 PII 掃描、最敏感分流原則及全鏈路 ZDR 啟用門檻。
+
 繁體中文跨頁手術表與掃描文件對純本機解析器較不穩定，第一階段又希望優先善用免費額度（如 Cloudflare Workers AI 每日 10,000 Neurons、OpenRouter／Gemini 免費額度搭配 Cloudflare AI Gateway 快取）。然而，**個人上傳的保單 PDF 往往夾帶含姓名、身分證字號、保單號碼與簽名的「保單首頁」**，且**去識別化匯入後的醫療文字、查詢向量與問答內容仍具高度可識別性**，絕不可送往無零留存（Zero Data Retention, ZDR）保證的免費端點或共用快取。
 
 我們決定實施嚴格的資料分級與端點分流，並於程式層強制阻斷違規路由：

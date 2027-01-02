@@ -1,5 +1,7 @@
 # 0005 後端採用 Go 之最低架構基線（sqlc + pgx + OpenAPI-first）
 
+> **Proposed to be partially superseded by [`ADR-0006`](0006-cloudflare-native-architecture.md)**：在 ADR-0006 通過驗收並正式切換前，本文件基線與三條安全底線測試持續有效；正式切換後，PostgreSQL／`pgx`／`sqlc`／`goose` 資料層與 GoTrue JWKS 驗章測試將由「TS Better Auth／DO 原生 SQLite 平台層＋Go WASM 核心」及對應安全驗收取代，**保留** OpenAPI-first 契約與職責分界原則。
+
 考量 V2 產品規格仍在收斂中，我們選擇以 Go 作為後端主力語言，並先鎖定「最低架構基線」，確保型別契約、資料隔離與安全底線從第一天就到位，同時避免過早過度設計。
 
 我們決定採用以下 Go 後端最低基線：
